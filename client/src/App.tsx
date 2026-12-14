@@ -5,6 +5,7 @@ import { CreateRoomModal } from './components/room/CreateRoomModal';
 import { JoinRoomModal } from './components/room/JoinRoomModal';
 import { RoomView } from './components/room/RoomView';
 import { LandingPage } from './pages/LandingPage';
+import { BrandLogo } from './components/shared/BrandLogo';
 import { RoomDetails, JoinRoomResponse, joinRoom } from './lib/api';
 
 function AppContent() {
@@ -150,25 +151,9 @@ function AppContent() {
 
   if (!isKnownRoute) {
     return (
-      <div className="min-h-screen bg-[#F7F5EF] text-[#15162B] flex flex-col items-center justify-center p-6 text-center">
-        <a href="/" className="flex items-center gap-2 mb-8">
-          <div className="w-9 h-9 rounded-lg bg-[#3355FF] border-2 border-[#15162B] hard-shadow-sm flex items-center justify-center text-white">
-            <svg
-              className="w-5 h-5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="12" cy="12" r="9" className="opacity-30" />
-              <path d="m9 12 2 2 4-4" />
-            </svg>
-          </div>
-          <span className="font-display font-bold text-2xl text-[#15162B]">
-            StudySync
-          </span>
+      <div className="min-h-screen bg-[#F8F7F2] text-[#15162B] flex flex-col items-center justify-center p-6 text-center">
+        <a href="/" aria-label="StudyBoard home" className="flex items-center min-h-[44px] mb-8">
+          <BrandLogo variant="full" surface="light" height={36} label="" />
         </a>
 
         <div className="bg-white border-2 border-[#15162B] hard-shadow-lg rounded-2xl p-8 max-w-md w-full">

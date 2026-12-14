@@ -4,6 +4,7 @@ import { useRoomPresence } from '../../hooks/use-room-presence';
 import { useLiveKitVoice } from '../../hooks/use-livekit-voice';
 import { ParticipantRail } from '../participants/ParticipantRail';
 import { WhiteboardCanvas } from '../whiteboard/WhiteboardCanvas';
+import { BrandLogo } from '../shared/BrandLogo';
 import {
   Crown,
   Copy,
@@ -137,26 +138,13 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
         <div className="flex items-center gap-3">
           <a
             href="/"
-            className="flex items-center gap-2 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3355FF] rounded"
-            title="StudySync Home"
+            aria-label="StudyBoard home"
+            title="StudyBoard home"
+            className="flex items-center gap-2 min-h-[44px] px-1 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3355FF] rounded"
           >
-            <div className="w-7 h-7 rounded-lg bg-[#3355FF] border-2 border-[#15162B] hard-shadow-xs flex items-center justify-center text-white shrink-0 group-hover:scale-105 transition-transform">
-              <svg
-                className="w-3.5 h-3.5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="9" className="opacity-30" />
-                <path d="m9 12 2 2 4-4" />
-              </svg>
-            </div>
+            <BrandLogo variant="icon" height={28} label="" />
             <span className="hidden lg:inline-block font-display font-bold text-lg text-[#15162B] tracking-tight">
-              StudySync
+              StudyBoard
             </span>
           </a>
 

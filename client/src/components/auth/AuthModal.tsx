@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../lib/auth-context';
+import { BrandLogo } from '../shared/BrandLogo';
 import { X, Mail, Lock, User as UserIcon, LogIn, UserPlus, Sparkles } from 'lucide-react';
 
 interface AuthModalProps {
@@ -64,12 +65,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
         {/* Header */}
         <div className="px-6 py-4 border-b-2 border-[#15162B] bg-[#F7F5EF] flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-[#3355FF] border-2 border-[#15162B] hard-shadow-sm flex items-center justify-center text-white font-display font-extrabold text-sm">
-              SS
-            </div>
+            <BrandLogo variant="icon" height={30} label="" />
             <div>
               <h2 className="font-display font-bold text-base text-[#15162B] leading-none">
-                {isConfigured ? (mode === 'signin' ? 'Sign in to StudySync' : 'Create an account') : 'Set active user'}
+                {isConfigured ? (mode === 'signin' ? 'Sign in to StudyBoard' : 'Create an account') : 'Set active user'}
               </h2>
               <p className="text-[11px] text-[#444654] mt-0.5 font-medium">
                 {isConfigured ? 'Access your private whiteboard forks & rooms' : 'Simulated host profile for development'}

@@ -1,191 +1,186 @@
 import React, { useState } from 'react';
-import { Shield, FileText, HelpCircle, MessageSquare, X } from 'lucide-react';
+import { Shield, FileText, HelpCircle, X } from 'lucide-react';
 import { FEEDBACK_URL } from '../../config/landing';
+import { BrandLogo } from '../shared/BrandLogo';
 
-export const LandingFooter: React.FC = () => {
+interface LandingFooterProps {
+  onStartRoom: () => void;
+  onJoinCode: () => void;
+}
+
+export const LandingFooter: React.FC<LandingFooterProps> = ({
+  onStartRoom,
+  onJoinCode,
+}) => {
   const [activeModal, setActiveModal] = useState<'privacy' | 'terms' | 'contact' | null>(null);
 
   return (
     <>
-      <footer className="border-t-2 border-[#15162B] bg-[#F7F5EF] py-12 md:py-16">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 md:px-8">
-          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-8 pb-8 border-b border-[#15162B]/15">
-            {/* Brand column */}
-            <div className="space-y-2 max-w-sm">
-              <div className="flex items-center gap-2.5">
-                <div className="w-6 h-6 rounded-md bg-[#3355FF] border-2 border-[#15162B] flex items-center justify-center text-white shrink-0">
-                  <svg
-                    className="w-3.5 h-3.5"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <circle cx="12" cy="12" r="9" className="opacity-30" />
-                    <path d="m9 12 2 2 4-4" />
-                  </svg>
-                </div>
-                <span className="font-display font-bold text-lg text-[#15162B]">
-                  StudySync
-                </span>
-              </div>
-              <p className="text-xs sm:text-sm text-[#444654] leading-relaxed">
-                Talk, sketch, and solve problems together in one real-time room. Built for students, startups, and remote teams.
+      <footer className="border-t-2 border-[#15162B] bg-[#F8F7F2] py-14 md:py-16">
+        <div className="max-w-[1240px] mx-auto px-4 sm:px-6 md:px-10">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-10 pb-10 border-b border-[#DCDDE5]">
+            {/* Brand Column */}
+            <div className="lg:col-span-4 space-y-3">
+              <a
+                href="/"
+                aria-label="StudyBoard home"
+                className="inline-flex items-center min-h-[44px] py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3655FF] rounded-lg"
+              >
+                <BrandLogo variant="full" surface="light" height={36} label="" />
+              </a>
+              <p className="text-sm text-[#52566B] leading-relaxed max-w-xs">
+                Collaborative online whiteboard with built-in voice chat and PDF markup. Built for students, teachers, and teams.
               </p>
+              <div className="pt-1">
+                <a
+                  href="https://github.com/Sagar-Sonewane/studyboard"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs font-mono font-bold text-[#3655FF] hover:underline"
+                >
+                  GitHub Repository ↗
+                </a>
+              </div>
             </div>
 
-            {/* Nav & Legal Links */}
-            <div className="flex flex-wrap items-center gap-6 text-sm text-[#444654]">
-              <a
-                href="#features"
-                className="hover:text-[#15162B] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3355FF] rounded"
-              >
-                Why
-              </a>
-              <a
-                href="#how-it-works"
-                className="hover:text-[#15162B] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3355FF] rounded"
-              >
-                How it works
-              </a>
-              <a
-                href="#who-its-for"
-                className="hover:text-[#15162B] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3355FF] rounded"
-              >
-                Use cases
-              </a>
-              <a
-                href="#pricing"
-                className="hover:text-[#15162B] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3355FF] rounded"
-              >
-                Pricing
-              </a>
-              <button
-                onClick={() => setActiveModal('privacy')}
-                className="hover:text-[#15162B] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3355FF] rounded"
-              >
-                Privacy
-              </button>
-              <button
-                onClick={() => setActiveModal('terms')}
-                className="hover:text-[#15162B] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3355FF] rounded"
-              >
-                Terms
-              </button>
-              <button
-                onClick={() => setActiveModal('contact')}
-                className="hover:text-[#15162B] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3355FF] rounded"
-              >
-                Contact
-              </button>
+            {/* COLUMN 01 — Product */}
+            <div className="lg:col-span-2 space-y-2.5 text-sm">
+              <h3 className="font-display font-bold text-[#15162B]">Product</h3>
+              <ul className="space-y-2 text-[#52566B]">
+                <li><a href="#features" className="hover:text-[#15162B]">Features</a></li>
+                <li><a href="#how-it-works" className="hover:text-[#15162B]">How it works</a></li>
+                <li><a href="#pricing" className="hover:text-[#15162B]">Pricing</a></li>
+                <li>
+                  <button type="button" onClick={onStartRoom} className="hover:text-[#15162B] cursor-pointer">
+                    Create room
+                  </button>
+                </li>
+                <li>
+                  <button type="button" onClick={onJoinCode} className="hover:text-[#15162B] cursor-pointer">
+                    Join room
+                  </button>
+                </li>
+              </ul>
+            </div>
+
+            {/* COLUMN 02 — Resources */}
+            <div className="lg:col-span-2 space-y-2.5 text-sm">
+              <h3 className="font-display font-bold text-[#15162B]">Resources</h3>
+              <ul className="space-y-2 text-[#52566B]">
+                <li><a href="#how-it-works" className="hover:text-[#15162B]">Getting started</a></li>
+                <li><a href="#faq" className="hover:text-[#15162B]">FAQs</a></li>
+                <li><a href={FEEDBACK_URL} className="hover:text-[#15162B]">Feedback</a></li>
+              </ul>
+            </div>
+
+            {/* COLUMN 03 — Company */}
+            <div className="lg:col-span-2 space-y-2.5 text-sm">
+              <h3 className="font-display font-bold text-[#15162B]">Project</h3>
+              <ul className="space-y-2 text-[#52566B]">
+                <li>
+                  <button type="button" onClick={() => setActiveModal('contact')} className="hover:text-[#15162B] cursor-pointer">
+                    Contact
+                  </button>
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/Sagar-Sonewane/studyboard"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-[#15162B]"
+                  >
+                    GitHub
+                  </a>
+                </li>
+              </ul>
+            </div>
+
+            {/* COLUMN 04 — Legal */}
+            <div className="lg:col-span-2 space-y-2.5 text-sm">
+              <h3 className="font-display font-bold text-[#15162B]">Legal</h3>
+              <ul className="space-y-2 text-[#52566B]">
+                <li>
+                  <button type="button" onClick={() => setActiveModal('privacy')} className="hover:text-[#15162B] cursor-pointer">
+                    Privacy policy
+                  </button>
+                </li>
+                <li>
+                  <button type="button" onClick={() => setActiveModal('terms')} className="hover:text-[#15162B] cursor-pointer">
+                    Terms of service
+                  </button>
+                </li>
+              </ul>
             </div>
           </div>
 
-          {/* Bottom row: Feedback and copyright */}
-          <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#444654]">
-            <div className="flex items-center gap-2">
-              <span>© {new Date().getFullYear()} StudySync. All rights reserved.</span>
-            </div>
-
-            <a
-              href={FEEDBACK_URL}
-              className="inline-flex items-center gap-1.5 font-bold text-[#3355FF] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3355FF] rounded"
-            >
-              <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Send feedback</span>
-            </a>
+          <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#52566B]">
+            <span>© {new Date().getFullYear()} StudyBoard. All rights reserved.</span>
+            <span>MIT Licensed Open Source</span>
           </div>
         </div>
       </footer>
 
-      {/* Branded Legal Modals */}
+      {/* Branded Legal & Contact Modal */}
       {activeModal && (
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4"
         >
-          <div className="bg-[#F7F5EF] border-2 border-[#15162B] hard-shadow-xl rounded-2xl max-w-lg w-full p-6 sm:p-8 animate-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-3 border-b-2 border-[#15162B]/10 mb-4">
+          <div className="bg-[#F8F7F2] border-2 border-[#15162B] shadow-[6px_6px_0px_#15162B] rounded-2xl max-w-lg w-full p-6 sm:p-8">
+            <div className="flex items-center justify-between pb-3 border-b border-[#DCDDE5] mb-4">
               <div className="flex items-center gap-2">
-                {activeModal === 'privacy' && <Shield className="w-5 h-5 text-[#3355FF]" />}
-                {activeModal === 'terms' && <FileText className="w-5 h-5 text-[#3355FF]" />}
-                {activeModal === 'contact' && <HelpCircle className="w-5 h-5 text-[#3355FF]" />}
-                <h3 className="font-display font-bold text-xl text-[#15162B] capitalize">
-                  {activeModal} Notice
+                {activeModal === 'privacy' && <Shield className="w-5 h-5 text-[#3655FF]" />}
+                {activeModal === 'terms' && <FileText className="w-5 h-5 text-[#3655FF]" />}
+                {activeModal === 'contact' && <HelpCircle className="w-5 h-5 text-[#3655FF]" />}
+                <h3 className="font-display font-bold text-xl text-[#15162B]">
+                  {activeModal === 'privacy'
+                    ? 'Privacy Policy'
+                    : activeModal === 'terms'
+                    ? 'Terms of Service'
+                    : 'Contact'}
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setActiveModal(null)}
-                className="p-1 rounded-md text-[#444654] hover:text-[#15162B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3355FF]"
                 aria-label="Close modal"
+                className="w-8 h-8 rounded-lg border-2 border-[#15162B] bg-white flex items-center justify-center text-[#15162B] cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="space-y-4 text-sm text-[#444654] leading-relaxed max-h-[60vh] overflow-y-auto pr-2">
+            <div className="text-sm text-[#52566B] leading-relaxed space-y-3">
               {activeModal === 'privacy' && (
                 <>
                   <p>
-                    <strong>StudySync Privacy Policy:</strong> We are committed to private, frictionless collaboration.
+                    Room hosts sign in via Supabase Authentication. Guests join rooms using a display name without creating an account.
                   </p>
                   <p>
-                    • We do not sell or monetize your board content, sketches, or personal information.<br />
-                    • Audio communication streams are end-to-end encrypted through secure media servers.<br />
-                    • Documents and uploaded slides are securely stored in protected cloud buckets attached only to active rooms.
-                  </p>
-                  <p>
-                    For questions, data access, or deletion requests, contact our privacy officer directly at{' '}
-                    <a href={FEEDBACK_URL} className="text-[#3355FF] underline font-medium">
-                      hello@studysync.app
-                    </a>.
+                    Live voice audio is routed over encrypted WebRTC via LiveKit Cloud and is not recorded or stored by StudyBoard.
                   </p>
                 </>
               )}
-
               {activeModal === 'terms' && (
                 <>
                   <p>
-                    <strong>StudySync Terms of Service:</strong>
-                  </p>
-                  <p>
-                    1. StudySync is provided for group study, remote sprint planning, and visual problem solving.<br />
-                    2. Hosts and guests maintain ownership of all intellectual property created or uploaded to their rooms.<br />
-                    3. Do not upload malicious, copyrighted, or unlawful material to shared canvases.<br />
-                    4. Features and room limits are subject to continuous reliability improvements.
+                    StudyBoard is provided for collaborative learning, teaching, and team brainstorming. Free Tier rooms currently support up to 5 participants and 10MB file uploads.
                   </p>
                 </>
               )}
-
               {activeModal === 'contact' && (
                 <>
                   <p>
-                    Have questions about room limits, features, or classroom licensing?
+                    Have feedback or found a bug? Reach out via email or open an issue on GitHub.
                   </p>
-                  <p>
-                    Reach our development team directly at{' '}
-                    <a href={FEEDBACK_URL} className="text-[#3355FF] font-bold underline">
-                      hello@studysync.app
-                    </a>.
-                  </p>
-                  <p>
-                    We prioritize bug reports and feedback from active students, tutors, and remote teams.
+                  <p className="font-mono text-xs text-[#3655FF]">
+                    <a href={FEEDBACK_URL} className="underline">
+                      Send feedback via email
+                    </a>
                   </p>
                 </>
               )}
-            </div>
-
-            <div className="pt-6 border-t-2 border-[#15162B]/10 mt-6 flex justify-end">
-              <button
-                onClick={() => setActiveModal(null)}
-                className="px-5 py-2 bg-white text-[#15162B] font-display font-bold text-sm rounded-lg border-2 border-[#15162B] hard-shadow-sm hover:bg-[#F7F5EF] cursor-pointer"
-              >
-                Close
-              </button>
             </div>
           </div>
         </div>

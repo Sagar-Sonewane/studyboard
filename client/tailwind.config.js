@@ -11,9 +11,9 @@ export default {
           50: '#f5f7ff',
           100: '#ebf0fe',
           200: '#d6e0fd',
-          500: '#4f46e5',
-          600: '#4338ca',
-          700: '#3730a3',
+          500: '#3655FF',
+          600: '#2444EE',
+          700: '#1D38CC',
         },
         surface: {
           50: '#fcfcfc',
@@ -28,26 +28,35 @@ export default {
           500: '#f59e0b',
           600: '#d97706',
         },
-        // StudySync Landing Page tokens per DESIGN.md
-        paper: '#F7F5EF',
+        // StudyBoard Design System Tokens
+        paper: '#F8F7F2',
         ink: '#15162B',
+        'deep-ink': '#0D1025',
         blue: {
-          DEFAULT: '#3355FF',
+          DEFAULT: '#3655FF',
+          hover: '#2444EE',
+          light: '#EAF0FF',
           tint: '#DCE3FF',
         },
         yellow: {
-          DEFAULT: '#FFDD33',
+          DEFAULT: '#FFDB35',
+          light: '#FFF4AD',
           tint: '#FFF3C2',
         },
+        mint: '#CFF5E5',
+        lavender: '#E7E5FF',
         coral: {
-          DEFAULT: '#FF5B4C',
+          DEFAULT: '#FF7464',
           tint: '#FFDAD5',
         },
-        graphite: '#444654',
+        graphite: '#52566B',
+        'subtle-border': '#DCDDE5',
       },
       fontFamily: {
         sans: ['Inter', 'system-ui', 'sans-serif'],
         display: ['"Space Grotesk"', 'system-ui', 'sans-serif'],
+        handwritten: ['"Caveat"', 'cursive'],
+        mono: ['"JetBrains Mono"', 'monospace'],
       },
       boxShadow: {
         'hard': '4px 4px 0px #15162B',
@@ -60,9 +69,9 @@ export default {
         '0.5': '0.5px',
       },
       borderRadius: {
-        'card': '10px',
-      }
+        'card': '16px',
+      },
     },
   },
   plugins: [],
-}
+};

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../lib/auth-context';
 import { createRoom, RoomDetails } from '../../lib/api';
+import { BrandLogo } from '../shared/BrandLogo';
 import { X, Plus, Copy, Check, ArrowRight, ShieldAlert } from 'lucide-react';
 
 interface CreateRoomModalProps {
@@ -65,9 +66,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
         {/* Header */}
         <div className="px-6 py-4 border-b-2 border-[#15162B] bg-[#F7F5EF] flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-[#3355FF] border-2 border-[#15162B] hard-shadow-sm flex items-center justify-center text-white font-display font-extrabold text-sm">
-              <Plus className="w-4 h-4 stroke-[3]" />
-            </div>
+            <BrandLogo variant="icon" height={30} label="" />
             <div>
               <h2 className="font-display font-bold text-base text-[#15162B] leading-none">
                 {createdRoom ? 'Room created successfully' : 'Create a new study room'}

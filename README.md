@@ -1,7 +1,7 @@
-# StudySync — Realtime Voice & Whiteboard Collaboration
+# StudyBoard — Collaborative Online Whiteboard with Voice Chat
 
-> **Say it. Sketch it. Together.**  
-> A high-performance realtime collaboration platform combining low-latency voice chat, an infinite shared whiteboard with multi-page PDF markup, and friction-free guest rooms. Built for startups, remote teams, and study groups.
+> **One whiteboard. Everyone connected.**  
+> A real-time collaborative whiteboard platform combining low-latency WebRTC voice chat, an infinite shared canvas with multi-page PDF markup, private board copies, and friction-free guest rooms. Built for students, teachers, developers, and teams.
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-007ACC?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-18.3-20232A?style=flat-square&logo=react&logoColor=61DAFB)](https://reactjs.org/)
@@ -23,7 +23,7 @@
 - **Instant Guest Onboarding (`/room/:code`)**: Invite links bypass marketing pages completely, routing collaborators straight into the session with only a display name (no mandatory account creation or credit card).
 - **Private Board Forking**: Any participant can fork the shared canvas into an isolated private workspace in one click to brainstorm independently before sharing findings with the group.
 - **Collaboration Governance**: Host-controlled draw permissions, viewport synchronization ("follow host" with break-away and one-click return), and 10-color non-colliding cursor attribution.
-- **Signature Marketing Experience (`/`)**: Built to a distinctive pop-art paper/ink aesthetic with Space Grotesk typography, hard offset shadows, tilted sticky notes, and perforated ticket-stub pricing cards.
+- **Signature Marketing & Interactive Demo (`/`)**: Neo-Brutalist digital notebook aesthetic featuring the **Sticky** mascot, an interactive Binary Search Tree workspace demo (`Live drawing`, `Voice chat`, `PDF markup`, `Private copy`), 3-step onboarding, interactive use cases, and a local browser drawing playground.
 
 ---
 
@@ -66,18 +66,23 @@
 ```
 studyboard/
 ├── client/                     # Vite + React Frontend Application
-│   ├── public/                 # Static assets (favicons, Open Graph images)
+│   ├── public/                 # Static assets (brand SVGs, favicons, PWA icons, manifest)
 │   ├── src/
 │   │   ├── components/
 │   │   │   ├── auth/           # Supabase authentication modal
+│   │   │   ├── landing/        # Redesigned StudyBoard marketing sections & playground
 │   │   │   ├── participants/   # 3-state voice participant rail
 │   │   │   ├── room/           # Room creation, direct join modal, room view
+│   │   │   ├── shared/         # Reusable BrandLogo, buttons, cursors, sticky notes
 │   │   │   └── whiteboard/     # Whiteboard canvas, toolbar, palette flyout
 │   │   ├── config/             # Plan limits, pricing, and landing config
-│   │   ├── hooks/              # LiveKit voice, presence, and Yjs hooks
+│   │   ├── data/               # Landing content, use cases, and FAQs
+│   │   ├── hooks/              # LiveKit voice, presence, Yjs, and playground hooks
 │   │   ├── lib/                # API client, PDF renderer, Supabase client
 │   │   ├── pages/              # Landing page, dashboard, and 404 views
-│   │   ├── App.tsx             # Main client router & modal orchestrator
+│   │   ├── styles/             # Design tokens and landing animations
+│   │   ├── utils/              # Analytics helper
+│   │   └── App.tsx             # Main client router & modal orchestrator
 │   │   └── index.css           # Design tokens, hard shadows, typography
 │   ├── package.json
 │   ├── tailwind.config.js

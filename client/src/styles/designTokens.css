@@ -1,0 +1,32 @@
+:root {
+  /* Core Palette */
+  --sb-blue: #3655FF;
+  --sb-blue-hover: #2444EE;
+  --sb-navy: #15162B;
+  --sb-deep-ink: #0D1025;
+  --sb-paper: #F8F7F2;
+  --sb-white: #FFFFFF;
+  --sb-yellow: #FFDB35;
+  --sb-yellow-light: #FFF4AD;
+  --sb-mint: #CFF5E5;
+  --sb-lavender: #E7E5FF;
+  --sb-blue-light: #EAF0FF;
+  --sb-coral: #FF7464;
+  --sb-muted: #52566B;
+  --sb-border-subtle: #DCDDE5;
+
+  /* Legacy aliases for workspace components */
+  --paper: #F8F7F2;
+  --ink: #15162B;
+  --blue: #3655FF;
+  --blue-tint: #EAF0FF;
+  --yellow: #FFDB35;
+  --yellow-tint: #FFF4AD;
+  --coral: #FF7464;
+  --coral-tint: #FFDAD5;
+  --graphite: #52566B;
+
+  /* Easing */
+  --ease-entrance: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+}

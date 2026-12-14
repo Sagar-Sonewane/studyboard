@@ -1,5 +1,5 @@
 # ==========================================
-# StudySync Root .gitignore
+# StudyBoard Root .gitignore
 # Full-Stack Monorepo (Client + Server)
 # ==========================================
 
@@ -54,6 +54,8 @@ dist-ssr/
 # Vite & Bundler Cache
 .vite/
 **/.vite/
+.cache/
+**/.cache/
 .parcel-cache/
 
 # 4. Database & ORM Artifacts

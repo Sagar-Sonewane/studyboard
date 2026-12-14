@@ -1,4 +1,6 @@
 @import "@tldraw/tldraw/tldraw.css";
+@import "./styles/designTokens.css";
+@import "./styles/landingAnimations.css";
 
 @tailwind base;
 @tailwind components;
