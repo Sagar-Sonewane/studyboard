@@ -11,3 +11,8 @@
 
 ## Known Limitations / Verification Notes
 - Automated Chrome DevTools browser inspection could not connect because Chrome remote debugging (`DevToolsActivePort`) was not running on the host machine; visual inspection across viewports (1440×900, 768×1024, 390×844) should be performed in browser.
+
+## In-App Workspace Redesign (Completed)
+- Added shared dialog/invite/toast/tour primitives (`AppDialog`, `StickyMascot`, `InviteDetails`, `Toast`, `useClipboard`, `useRoomTour`).
+- Redesigned `CreateRoomModal`, `JoinRoomModal`, `RoomView`, `WhiteboardCanvas`, and `WhiteboardToolbar` with left floating toolbar, collapsible right `ParticipantPanel`, independent bottom-left `VoiceDock`, `RoomInvitePopover`, `EmptyBoardWelcome`, `WorkspaceTour`, and `LeaveRoomDialog`.
+- `cd client && npm run build` (`tsc && vite build`) passed cleanly (exit code `0`).

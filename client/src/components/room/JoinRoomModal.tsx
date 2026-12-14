@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../lib/auth-context';
 import { getRoomByInviteCode, joinRoom, RoomDetails, JoinRoomResponse } from '../../lib/api';
+import { X, User as UserIcon, Loader2, AlertCircle, ArrowRight } from 'lucide-react';
 import { BrandLogo } from '../shared/BrandLogo';
-import { X, LogIn, User as UserIcon, Loader2, AlertCircle } from 'lucide-react';
+import { StickyMascot } from '../shared/StickyMascot';
+import { PrimaryButton } from '../shared/PrimaryButton';
+import { SecondaryButton } from '../shared/SecondaryButton';
 
 interface JoinRoomModalProps {
   isOpen: boolean;
@@ -27,41 +30,62 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const resolveInvite = useCallback(async (code: string) => {
-    if (!code.trim()) return;
-    setError(null);
+  const resolveInvite = useCallback(async (rawCode: string) => {
+    const cleanCode = rawCode.trim();
+    if (!cleanCode) return;
+
     setResolving(true);
+    setError(null);
     try {
-      const details = await getRoomByInviteCode(code.trim());
+      const details = await getRoomByInviteCode(cleanCode);
       setRoomDetails(details);
     } catch (err: any) {
+      setError(err.message || "We couldn't find a room with that code or link.");
       setRoomDetails(null);
-      setError(err.message || 'Room not found or invite code is invalid');
     } finally {
       setResolving(false);
     }
   }, []);
 
   useEffect(() => {
-    if (initialInviteCode) {
+    if (isOpen && initialInviteCode) {
       setInviteCode(initialInviteCode);
       resolveInvite(initialInviteCode);
     }
-  }, [initialInviteCode, resolveInvite]);
+  }, [isOpen, initialInviteCode, resolveInvite]);
+
+  useEffect(() => {
+    if (!isOpen || isStandalone) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, isStandalone, onClose]);
 
   if (!isOpen) return null;
 
+  const parseInviteInput = (raw: string): string => {
+    let clean = raw.trim();
+    if (clean.includes('/room/')) {
+      clean = clean.split('/room/')[1]?.split('?')[0]?.split('/')[0] || clean;
+    } else if (clean.includes('join=')) {
+      clean = clean.split('join=')[1]?.split('&')[0] || clean;
+    }
+    return clean;
+  };
+
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!roomDetails) return;
+    if (!roomDetails || joining) return;
 
     if (!user && !guestName.trim()) {
-      setError('Please enter your name to join as a guest');
+      setError('Please enter your display name to join as a guest.');
       return;
     }
 
-    setError(null);
     setJoining(true);
+    setError(null);
     try {
       const result = await joinRoom(roomDetails.id, {
         token: user ? token : undefined,
@@ -74,7 +98,7 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
       });
       onClose();
     } catch (err: any) {
-      setError(err.message || 'Failed to join room');
+      setError(err.message || 'Unable to join room right now. Please try again.');
     } finally {
       setJoining(false);
     }
@@ -82,11 +106,17 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
 
   return (
     <div
+      role={isStandalone ? undefined : 'dialog'}
+      aria-modal={isStandalone ? undefined : 'true'}
+      aria-labelledby="join-room-title"
       className={
         isStandalone
-          ? 'min-h-screen bg-[#F7F5EF] flex flex-col items-center justify-center p-4'
-          : 'fixed inset-0 z-50 bg-[#15162B]/50 backdrop-blur-xs flex items-center justify-center p-4'
+          ? 'min-h-screen bg-[#F8F7F2] flex flex-col items-center justify-center p-4'
+          : 'fixed inset-0 z-50 bg-[#15162B]/45 backdrop-blur-[2px] flex items-center justify-center p-4 animate-in fade-in duration-150'
       }
+      onMouseDown={(e) => {
+        if (!isStandalone && e.target === e.currentTarget) onClose();
+      }}
     >
       {isStandalone && (
         <a
@@ -98,152 +128,173 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
         </a>
       )}
 
-      <div className="bg-[#FAF8F3] rounded-2xl max-w-md w-full border-2 border-[#15162B] hard-shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-        {/* Header */}
-        <div className="px-6 py-4 border-b-2 border-[#15162B] bg-[#F7F5EF] flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <BrandLogo variant="icon" height={30} label="" />
-            <div>
-              <h2 className="font-display font-bold text-base text-[#15162B] leading-none">
-                {roomDetails ? 'Join study session' : 'Enter room invite code'}
-              </h2>
-              <p className="text-[11px] text-[#444654] mt-0.5 font-medium">
-                {roomDetails ? 'Collaborate on live whiteboard & audio' : 'Connect to a colleague or classmate’s board'}
-              </p>
-            </div>
-          </div>
+      <div className="relative bg-[#F8F7F2] rounded-[22px] max-w-[500px] w-[calc(100vw-32px)] sm:w-full border-2 border-[#15162B] shadow-[5px_5px_0px_#15162B] p-6 sm:p-7 overflow-hidden animate-in zoom-in-95 duration-200">
+        {!isStandalone && (
           <button
+            type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="w-8 h-8 rounded-lg border-2 border-[#15162B] bg-white hover:bg-[#FF5B4C] hover:text-white text-[#15162B] transition-colors flex items-center justify-center hard-shadow-sm active:translate-x-0.5 active:translate-y-0.5 cursor-pointer"
+            className="absolute top-5 right-5 w-9 h-9 rounded-[10px] border-[1.5px] border-[#15162B] bg-white hover:bg-[#FFDAD5] text-[#15162B] transition-colors flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4 stroke-[2.5]" />
           </button>
+        )}
+
+        {/* Header */}
+        <div className="flex items-start gap-3.5 pr-10 mb-5">
+          <StickyMascot size={44} mood="idle" />
+          <div>
+            <h2 id="join-room-title" className="font-display font-bold text-2xl text-[#15162B] leading-tight">
+              Join your study group.
+            </h2>
+            <p className="mt-1 text-sm text-[#52566B]">
+              Enter your invitation details to start collaborating.
+            </p>
+          </div>
         </div>
 
-        {/* Content */}
-        <div className="p-6">
-          {error && (
-            <div className="mb-5 p-3 rounded-xl bg-[#FFEAE8] border-2 border-[#FF5B4C] text-xs font-medium text-[#C42616] flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-[#FF5B4C]" />
-              <span>{error}</span>
+        {error && (
+          <div
+            role="alert"
+            className="mb-4 p-3 rounded-xl bg-[#FFDAD5] border-[1.5px] border-[#15162B] text-xs font-medium text-[#15162B] flex items-start gap-2"
+          >
+            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-[#C42616]" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {!roomDetails ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              resolveInvite(parseInviteInput(inviteCode));
+            }}
+            className="space-y-4"
+          >
+            <div>
+              <label
+                htmlFor="join-invite-input"
+                className="block text-sm font-display font-semibold text-[#15162B] mb-1.5"
+              >
+                Room code or invitation link
+              </label>
+              <input
+                id="join-invite-input"
+                type="text"
+                autoFocus
+                value={inviteCode}
+                onChange={(e) => setInviteCode(e.target.value)}
+                placeholder="e.g. abc-xyz or https://.../room/abc-xyz"
+                className="w-full px-3.5 py-2.5 text-sm border-2 border-[#15162B] rounded-[12px] bg-white text-[#15162B] font-mono placeholder:font-sans placeholder:text-[#52566B]/60 focus:outline-none focus:ring-2 focus:ring-[#3655FF]"
+              />
             </div>
-          )}
 
-          {!roomDetails ? (
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-[#15162B] mb-1.5 font-display uppercase tracking-wider">
-                  Invite code or link
-                </label>
-                <input
-                  type="text"
-                  value={inviteCode}
-                  onChange={(e) => setInviteCode(e.target.value)}
-                  placeholder="e.g. abc-xyz or full invite URL"
-                  className="w-full px-3.5 py-2.5 text-xs border-2 border-[#15162B] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#3355FF] bg-white hard-shadow-sm text-[#15162B] font-mono font-medium transition-all"
-                />
-                <p className="text-[11px] text-[#888A98] mt-1.5 font-medium">
-                  Paste the invite code from your host or a full shareable URL.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  let clean = inviteCode.trim();
-                  if (clean.includes('/room/')) {
-                    clean = clean.split('/room/')[1]?.split('?')[0]?.split('/')[0] || clean;
-                  } else if (clean.includes('join=')) {
-                    clean = clean.split('join=')[1]?.split('&')[0] || clean;
-                  }
-                  resolveInvite(clean);
-                }}
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-1">
+              {!isStandalone && (
+                <SecondaryButton type="button" onClick={onClose}>
+                  Cancel
+                </SecondaryButton>
+              )}
+              <PrimaryButton
+                type="submit"
+                showArrow={false}
                 disabled={resolving || !inviteCode.trim()}
-                className="w-full py-3 px-4 bg-[#3355FF] hover:bg-[#2544e6] text-white text-xs font-display font-bold uppercase tracking-wider rounded-xl border-2 border-[#15162B] hard-shadow hard-shadow-hover transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                className="disabled:opacity-50"
               >
                 {resolving ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" /> Verifying invite...
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    <span>Finding room...</span>
                   </>
                 ) : (
-                  'Find room'
+                  <>
+                    <span>Continue</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </>
                 )}
-              </button>
+              </PrimaryButton>
             </div>
-          ) : (
-            <form onSubmit={handleJoin} className="space-y-5">
-              {/* Room Card Preview */}
-              <div className="p-4 bg-white border-2 border-[#15162B] rounded-xl hard-shadow-sm space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#888A98]">Room details</span>
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold text-[#006C48] bg-[#E6F8F0] px-2.5 py-0.5 rounded-full border border-[#00AA72]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#00AA72] animate-pulse" />
-                    LIVE SESSION
+          </form>
+        ) : (
+          <form onSubmit={handleJoin} className="space-y-5">
+            {/* Confirmed Room Card */}
+            <div className="p-4 bg-white border-[1.5px] border-[#15162B] rounded-2xl space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#52566B]">Room found</span>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-display font-semibold text-[#15162B] bg-[#CFF5E5] px-2.5 py-0.5 rounded-full border border-[#15162B]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#00AA72]" aria-hidden="true" />
+                  Live
+                </span>
+              </div>
+              <div className="text-lg font-display font-bold text-[#15162B] truncate">
+                {roomDetails.name}
+              </div>
+              <div className="text-xs text-[#52566B]">
+                Hosted by <strong className="text-[#15162B]">{roomDetails.hostName}</strong>
+              </div>
+            </div>
+
+            {user ? (
+              <div className="p-3.5 bg-[#FFF4AD] border-[1.5px] border-[#15162B] rounded-xl">
+                <div className="text-xs text-[#52566B]">Joining as</div>
+                <div className="text-sm text-[#15162B] font-display font-bold mt-0.5">
+                  {displayName || user.email}
+                </div>
+              </div>
+            ) : (
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor="join-guest-name"
+                    className="block text-sm font-display font-semibold text-[#15162B]"
+                  >
+                    Display name
+                  </label>
+                  <span className="text-[11px] font-display font-medium text-[#00875A] bg-[#CFF5E5] px-2 py-0.5 rounded-full border border-[#15162B]/20">
+                    Guests join free
                   </span>
                 </div>
-                <div className="text-base font-display font-bold text-[#15162B]">{roomDetails.name}</div>
-                <div className="text-xs text-[#444654] font-medium">
-                  Hosted by <span className="font-bold text-[#15162B]">{roomDetails.hostName}</span>
+                <div className="relative">
+                  <UserIcon className="w-4 h-4 absolute left-3.5 top-3 text-[#52566B]" aria-hidden="true" />
+                  <input
+                    id="join-guest-name"
+                    type="text"
+                    required
+                    autoFocus
+                    value={guestName}
+                    onChange={(e) => setGuestName(e.target.value)}
+                    placeholder="Your name (e.g. Anya)"
+                    className="w-full pl-10 pr-3.5 py-2.5 text-sm border-2 border-[#15162B] rounded-[12px] bg-white text-[#15162B] focus:outline-none focus:ring-2 focus:ring-[#3655FF]"
+                  />
                 </div>
               </div>
+            )}
 
-              {user ? (
-                <div className="p-3.5 bg-[#FFF9D6] border-2 border-[#15162B] rounded-xl hard-shadow-sm">
-                  <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#888A98] mb-0.5">Joining with account</div>
-                  <div className="text-xs text-[#15162B] font-display font-bold">{displayName || user.email}</div>
-                </div>
-              ) : (
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs font-bold text-[#15162B] font-display uppercase tracking-wider">
-                      Your guest name
-                    </label>
-                    <span className="text-[10px] text-[#00AA72] font-mono font-bold bg-[#E6F8F0] px-1.5 py-0.5 rounded border border-[#00AA72]/30">
-                      No account required
-                    </span>
-                  </div>
-                  <div className="relative">
-                    <UserIcon className="w-4 h-4 absolute left-3.5 top-3 text-[#888A98]" />
-                    <input
-                      type="text"
-                      required
-                      value={guestName}
-                      onChange={(e) => setGuestName(e.target.value)}
-                      placeholder="e.g. Jordan (Design Lead)"
-                      className="w-full pl-10 pr-3.5 py-2.5 text-xs border-2 border-[#15162B] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#3355FF] bg-white hard-shadow-sm text-[#15162B] font-medium transition-all"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div className="flex gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setRoomDetails(null)}
-                  className="px-4 py-2.5 text-xs font-display font-bold rounded-xl border-2 border-[#15162B] bg-white hover:bg-[#F0EEE6] text-[#15162B] hard-shadow-sm transition-all cursor-pointer"
-                >
-                  Change code
-                </button>
-                <button
-                  type="submit"
-                  disabled={joining}
-                  className="flex-1 py-3 px-4 bg-[#3355FF] hover:bg-[#2544e6] text-white text-xs font-display font-bold uppercase tracking-wider rounded-xl border-2 border-[#15162B] hard-shadow hard-shadow-hover transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-                >
-                  {joining ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" /> Entering session...
-                    </>
-                  ) : (
-                    <>
-                      <LogIn className="w-4 h-4" /> Enter room
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
+              <SecondaryButton type="button" onClick={() => setRoomDetails(null)}>
+                Change code
+              </SecondaryButton>
+              <PrimaryButton
+                type="submit"
+                showArrow={false}
+                disabled={joining}
+                className="flex-1 disabled:opacity-50"
+              >
+                {joining ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    <span>Joining room...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Join room</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </>
+                )}
+              </PrimaryButton>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );

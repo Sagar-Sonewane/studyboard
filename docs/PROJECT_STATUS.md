@@ -289,4 +289,21 @@ discrepancies" during a routine update) — don't repeat that.
   - Updated `LandingNavbar.tsx`, `LandingFooter.tsx`, `ProductDemo.tsx`, `HowItWorks.tsx`, `RoomView.tsx`, `JoinRoomModal.tsx`, `AuthModal.tsx`, `CreateRoomModal.tsx`, and `App.tsx` (404 screen) while preserving all existing room, auth, and whiteboard behavior.
 - **Verification**: `cd client && npm run build` (`tsc && vite build`) passed cleanly after all edits.
 
+---
+
+## In-App UI/UX Redesign (Room Creation & Collaborative Workspace)
+
+- **Scope**: Redesigned the complete in-app experience (`CreateRoomModal`, `JoinRoomModal`, `RoomView`, `WhiteboardCanvas`, `WhiteboardToolbar`) to match the StudyBoard landing page design system and Sticky mascot identity without altering any backend APIs, WebSocket hooks, LiveKit voice, or tldraw editor logic.
+- **Shared Primitives & Hooks**: Added `StickyMascot.tsx`, `AppDialog.tsx`, `InviteDetails.tsx`, `Toast.tsx`, `useClipboard.ts`, and `useRoomTour.ts`.
+- **Room Creation & Joining**: Updated `CreateRoomModal.tsx` (create, loading, and celebrating `"Your room is ready!"` success state with independent code/link copy + native share) and `JoinRoomModal.tsx` (intelligent single code/link input, clear error states, guest flow).
+- **Full-Viewport Workspace**:
+  - `RoomView.tsx`: 60px top bar with Sticky mascot, room name, Host badge, minimal sync indicator (`Live` / `Connecting` / `Synchronising` / `Reconnecting` / `Offline`), avatar toggle, Invite button, Tour button, and Leave trigger.
+  - `WhiteboardToolbar.tsx`: Moved floating toolbar to the left (`16px`) on desktop with grouped tools (`Select`, `Hand`, `Pen`, `Highlighter`, `Eraser`, `Shapes`, `Text`, `Sticky note`, `Palette`, `Undo`, `Redo`), and compact bottom bar on mobile.
+  - `ParticipantPanel.tsx`: Collapsible right overlay panel (never resizes or remounts the canvas).
+  - `VoiceDock.tsx`: Independent bottom-left LiveKit voice dock with one-click mute, speaking bars, listen-only guidance, and autoplay unlock.
+  - `WhiteboardCanvas.tsx`: Subtle dot-grid canvas, non-synced `EmptyBoardWelcome.tsx`, bottom-centre utility controls (`Upload file`, `Annotations`, `Make a private copy`), and bottom-right viewport controls (`Zoom`, `Fit`, `Fullscreen`).
+  - `LeaveRoomDialog.tsx` & `WorkspaceTour.tsx` (6-step first-time guided tour).
+- **Documentation**: Added `docs/WORKSPACE_REDESIGN.md`, `docs/ROOM_CREATION_FLOW.md`, `docs/WORKSPACE_COMPONENTS.md`, and `docs/WORKSPACE_TESTING.md`.
+- **Verification**: `cd client && npm run build` (`tsc && vite build`) passed (exit code `0`, 2,551 modules transformed). Live multi-browser visual testing remains for manual/Chrome-enabled verification.
+
 

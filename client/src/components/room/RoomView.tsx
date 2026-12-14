@@ -1,22 +1,27 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { RoomDetails, JoinRoomResponse, fetchLiveKitToken } from '../../lib/api';
 import { useRoomPresence } from '../../hooks/use-room-presence';
 import { useLiveKitVoice } from '../../hooks/use-livekit-voice';
-import { ParticipantRail } from '../participants/ParticipantRail';
+import { YjsSyncStatus } from '../../lib/yjs-sync';
+import { useRoomTour } from '../../hooks/useRoomTour';
 import { WhiteboardCanvas } from '../whiteboard/WhiteboardCanvas';
 import { BrandLogo } from '../shared/BrandLogo';
+import { ToastContainer, useToast } from '../shared/Toast';
+import { RoomInvitePopover } from './RoomInvitePopover';
+import { ParticipantPanel } from './ParticipantPanel';
+import { VoiceDock } from './VoiceDock';
+import { LeaveRoomDialog } from './LeaveRoomDialog';
+import { WorkspaceTour } from './WorkspaceTour';
 import {
   Crown,
-  Copy,
-  Check,
   LogOut,
-  Mic,
-  MicOff,
   Users,
   Hand,
   CheckCircle,
   XCircle,
-  Volume2,
+  UserPlus,
+  HelpCircle,
+  RefreshCw,
 } from 'lucide-react';
 
 interface RoomViewProps {
@@ -26,10 +31,18 @@ interface RoomViewProps {
 }
 
 export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) => {
-  const [copied, setCopied] = useState(false);
-  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
-  const inviteUrl = `${window.location.origin}/room/${room.inviteCode}`;
+  const [participantPanelOpen, setParticipantPanelOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
+  const [yjsStatus, setYjsStatus] = useState<YjsSyncStatus>('connecting');
+  const [yjsSynced, setYjsSynced] = useState(false);
+  const [yjsReconnect, setYjsReconnect] = useState<(() => void) | undefined>(undefined);
+  const [tourPromptDismissed, setTourPromptDismissed] = useState(false);
 
+  const { toasts, pushToast, dismissToast } = useToast();
+  const tour = useRoomTour();
+
+  const inviteUrl = `${window.location.origin}/room/${room.inviteCode}`;
   const participantName = session.user?.displayName || session.guest?.name || 'Participant';
 
   // 1. Realtime Room Presence (WebSocket sync & draw permissions)
@@ -40,7 +53,6 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
     myColor,
     isMuted: isWsMuted,
     toggleMute: toggleWsMute,
-    toggleSpeaking: toggleWsSpeaking,
     isSpeaking: isWsSpeaking,
     canDraw,
     pendingDrawRequests,
@@ -63,10 +75,8 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
   const [activeVoiceToken, setActiveVoiceToken] = useState<string | undefined>(session.livekitToken);
   const [activeVoiceUrl, setActiveVoiceUrl] = useState<string | undefined>(session.livekitUrl);
 
-  // If token is missing on entry, fetch it asynchronously
   useEffect(() => {
     if (!activeVoiceToken && room.id) {
-      console.log('[RoomView] LiveKit voice token not provided in session; fetching token on entry...');
       fetchLiveKitToken(room.id, {
         participantId: session.participantId,
         displayName: participantName,
@@ -76,8 +86,8 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
           setActiveVoiceToken(res.token);
           setActiveVoiceUrl(res.serverUrl);
         })
-        .catch((err) => {
-          console.warn('[RoomView] Failed to retrieve LiveKit token on-demand:', err);
+        .catch(() => {
+          // Handled gracefully in VoiceDock retry state
         });
     }
   }, [activeVoiceToken, room.id, session.participantId, participantName]);
@@ -104,23 +114,27 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
     autoJoin: true,
   });
 
-  // Unified mute state & toggle
   const currentMuted = isVoiceConnected ? isLiveKitMuted : isWsMuted;
   const handleToggleMute = useCallback(() => {
     toggleLiveKitMute();
     toggleWsMute();
   }, [toggleLiveKitMute, toggleWsMute]);
 
-  // Unified speaking state
   const currentSpeaking = isLiveKitSpeaking || isWsSpeaking;
 
-  const handleCopyLink = () => {
-    navigator.clipboard.writeText(inviteUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
+  const activeSpeakerName = useMemo(() => {
+    for (const p of participants) {
+      if (
+        p.participantId !== myParticipantId &&
+        (p.speaking || speakingIdentities.has(p.participantId))
+      ) {
+        return p.displayName;
+      }
+    }
+    return null;
+  }, [participants, myParticipantId, speakingIdentities]);
 
-  const whiteboardUser = React.useMemo(
+  const whiteboardUser = useMemo(
     () => ({
       id: session.user?.id || myParticipantId,
       displayName: participantName,
@@ -130,17 +144,38 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
     [session.user?.id, myParticipantId, participantName, myColor, session.isHost]
   );
 
+  const handleSyncStatusChange = useCallback(
+    (status: YjsSyncStatus, isSynced: boolean, reconnectFn?: () => void) => {
+      setYjsStatus(status);
+      setYjsSynced(isSynced);
+      setYjsReconnect(() => reconnectFn);
+    },
+    []
+  );
+
+  // Determine top-bar sync indicator
+  const syncLabel =
+    !isWsConnected || yjsStatus === 'disconnected' || yjsStatus === 'error'
+      ? yjsStatus === 'connecting'
+        ? 'Connecting'
+        : 'Offline'
+      : yjsStatus === 'reconnecting'
+      ? 'Reconnecting'
+      : !yjsSynced
+      ? 'Synchronising'
+      : 'Live';
+
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#FAF8F3] text-[#15162B] overflow-hidden select-none font-sans">
-      {/* Top Bar per StudySync Design System */}
-      <header className="h-14 border-b-2 border-[#15162B] bg-[#FAF8F3] px-4 sm:px-5 flex items-center justify-between shrink-0 z-20">
-        {/* Left: Brand, Logo & Room Metadata */}
-        <div className="flex items-center gap-3">
+    <div className="h-[100dvh] w-screen flex flex-col bg-[#F8F7F2] text-[#15162B] overflow-hidden select-none font-sans">
+      {/* Compact Top Application Bar (60px) */}
+      <header className="h-[60px] border-b-[1.5px] border-[#15162B] bg-white px-3 sm:px-5 flex items-center justify-between gap-3 shrink-0 z-30">
+        {/* Left: Sticky Mascot, Wordmark, Room Name & Host Badge */}
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <a
             href="/"
             aria-label="StudyBoard home"
             title="StudyBoard home"
-            className="flex items-center gap-2 min-h-[44px] px-1 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3355FF] rounded"
+            className="flex items-center gap-2 min-h-[44px] px-1 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3655FF] rounded-lg"
           >
             <BrandLogo variant="icon" height={28} label="" />
             <span className="hidden lg:inline-block font-display font-bold text-lg text-[#15162B] tracking-tight">
@@ -148,111 +183,176 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
             </span>
           </a>
 
-          <div className="hidden lg:block w-px h-5 bg-[#15162B]/15" />
+          <div className="hidden lg:block w-px h-5 bg-[#DCDDE5]" aria-hidden="true" />
 
-          <div className="flex items-center gap-2">
-            <h1 className="text-sm font-display font-bold text-[#15162B] tracking-tight truncate max-w-[140px] sm:max-w-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <h1
+              title={room.name}
+              className="text-sm sm:text-base font-display font-bold text-[#15162B] truncate max-w-[120px] sm:max-w-[220px] md:max-w-[280px]"
+            >
               {room.name}
             </h1>
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-bold border-2 border-[#15162B] ${
-                isWsConnected
-                  ? 'bg-[#E8F8F1] text-[#00875A]'
-                  : 'bg-[#FFF9D6] text-[#B87A00]'
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  isWsConnected ? 'bg-[#00AA72] animate-pulse' : 'bg-[#D47500]'
-                }`}
-              />
-              {isWsConnected ? 'live' : 'connecting'}
-            </span>
-          </div>
 
-          {session.isHost && (
-            <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-display font-bold bg-[#FFDD33] text-[#15162B] border-2 border-[#15162B] hard-shadow-xs">
-              <Crown className="w-3 h-3 text-[#15162B]" />
-              Host
-            </span>
-          )}
-        </div>
-
-        {/* Center: Invite Link Quick Share */}
-        <div className="hidden md:flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border-2 border-[#15162B] hard-shadow-xs">
-          <span className="text-xs font-mono font-bold text-[#15162B]">
-            code: <span className="text-[#3355FF]">{room.inviteCode}</span>
-          </span>
-          <button
-            onClick={handleCopyLink}
-            className="text-xs font-display font-bold text-[#15162B] hover:text-[#3355FF] inline-flex items-center gap-1.5 ml-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3355FF] rounded"
-            title="Copy room link to clipboard"
-          >
-            {copied ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-[#00AA72]" />
-                <span className="text-[#00AA72]">Copied!</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5" />
-                <span>Copy link</span>
-              </>
+            {session.isHost && (
+              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-display font-semibold bg-[#FFF4AD] text-[#15162B] border border-[#15162B] shrink-0">
+                <Crown className="w-3 h-3 text-[#15162B]" aria-hidden="true" />
+                Host
+              </span>
             )}
-          </button>
+          </div>
         </div>
 
-        {/* Right: Participant Count & Header Actions */}
-        <div className="flex items-center gap-2.5">
-          <div className="hidden sm:flex items-center gap-1.5 text-xs font-mono font-bold text-[#15162B] bg-white px-2.5 py-1.5 rounded-lg border-2 border-[#15162B]">
-            <Users className="w-3.5 h-3.5 text-[#3355FF]" />
-            <span>
-              {participants.length} {participants.length === 1 ? 'person' : 'people'}
-            </span>
-          </div>
-
-          <button
-            onClick={onLeave}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-display font-bold text-[#15162B] bg-white hover:bg-[#FFE3E0] hover:text-[#FF5B4C] rounded-lg transition-colors border-2 border-[#15162B] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3355FF]"
-            title="Leave room"
+        {/* Centre: Minimal Synchronisation Indicator */}
+        <div className="hidden sm:flex items-center justify-center">
+          <div
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-display font-medium border ${
+              syncLabel === 'Live'
+                ? 'bg-[#CFF5E5]/60 border-[#00AA72]/40 text-[#15162B]'
+                : syncLabel === 'Offline'
+                ? 'bg-[#FFDAD5] border-[#FF7464] text-[#C42616]'
+                : 'bg-[#FFF4AD] border-[#FFC414] text-[#15162B]'
+            }`}
           >
-            <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Leave</span>
+            <span
+              className={`w-2 h-2 rounded-full ${
+                syncLabel === 'Live'
+                  ? 'bg-[#00AA72]'
+                  : syncLabel === 'Offline'
+                  ? 'bg-[#C42616]'
+                  : 'bg-[#D47500] animate-pulse'
+              }`}
+              aria-hidden="true"
+            />
+            <span>{syncLabel}</span>
+            {syncLabel === 'Offline' && yjsReconnect && (
+              <button
+                type="button"
+                onClick={yjsReconnect}
+                aria-label="Retry canvas connection"
+                className="ml-1 p-0.5 rounded hover:bg-black/10 cursor-pointer"
+                title="Retry sync"
+              >
+                <RefreshCw className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Right: Participant Avatars, Invite, Help/Tour, Leave */}
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Overlapping Participant Avatars & Count -> Toggles Collapsible Participant Panel */}
+          <button
+            data-tour="participants-toggle"
+            type="button"
+            onClick={() => setParticipantPanelOpen((o) => !o)}
+            aria-expanded={participantPanelOpen}
+            aria-label={`Toggle participants panel (${participants.length} in room)`}
+            className={`min-h-[40px] px-2.5 py-1 rounded-xl border-[1.5px] flex items-center gap-2 transition-colors cursor-pointer ${
+              participantPanelOpen
+                ? 'bg-[#EAF0FF] border-[#3655FF]'
+                : 'bg-white hover:bg-[#F8F7F2] border-[#15162B]'
+            }`}
+          >
+            <div className="hidden md:flex items-center -space-x-1.5">
+              {participants.slice(0, 3).map((p) => (
+                <div
+                  key={p.participantId}
+                  style={{ backgroundColor: p.color || '#3655FF' }}
+                  className="w-6 h-6 rounded-full border border-[#15162B] text-white text-[10px] font-display font-bold flex items-center justify-center"
+                  title={p.displayName}
+                >
+                  {p.displayName.slice(0, 1).toUpperCase()}
+                </div>
+              ))}
+            </div>
+            <div className="flex items-center gap-1 text-xs font-mono font-bold text-[#15162B]">
+              <Users className="w-3.5 h-3.5 text-[#3655FF] md:hidden" aria-hidden="true" />
+              <span>{participants.length}</span>
+            </div>
+          </button>
+
+          {/* Primary Blue Invite Button */}
+          <button
+            data-tour="invite-button"
+            type="button"
+            onClick={() => setInviteOpen((o) => !o)}
+            className="min-h-[40px] px-3 sm:px-3.5 py-1.5 bg-[#3655FF] hover:bg-[#2444EE] text-white font-display font-semibold text-xs sm:text-sm rounded-[10px] border-[1.5px] border-[#15162B] shadow-[2px_2px_0px_#15162B] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <UserPlus className="w-4 h-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Invite</span>
+          </button>
+
+          {/* Replay Tour / Help */}
+          <button
+            type="button"
+            onClick={tour.startTour}
+            aria-label="Replay workspace tour"
+            title="Workspace tour"
+            className="hidden sm:flex min-h-[40px] min-w-[40px] rounded-[10px] border-[1.5px] border-[#DCDDE5] hover:border-[#15162B] bg-white items-center justify-center text-[#52566B] hover:text-[#15162B] cursor-pointer transition-colors"
+          >
+            <HelpCircle className="w-4 h-4" />
+          </button>
+
+          {/* Restrained Leave Button */}
+          <button
+            type="button"
+            onClick={() => setLeaveDialogOpen(true)}
+            aria-label="Leave room"
+            title="Leave room"
+            className="min-h-[40px] px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-display font-semibold text-[#C42616] bg-white hover:bg-[#FFDAD5] rounded-[10px] border-[1.5px] border-[#15162B]/30 hover:border-[#C42616] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <LogOut className="w-4 h-4" aria-hidden="true" />
+            <span className="hidden md:inline">Leave</span>
           </button>
         </div>
       </header>
 
+      {/* Invite Popover */}
+      <RoomInvitePopover
+        isOpen={inviteOpen}
+        onClose={() => setInviteOpen(false)}
+        roomName={room.name}
+        inviteCode={room.inviteCode}
+        inviteUrl={inviteUrl}
+        onCopied={(type) =>
+          pushToast(
+            type === 'code' ? 'Room code copied' : 'Invitation link copied',
+            'success'
+          )
+        }
+      />
+
       {/* Host Toast for Incoming Draw Requests */}
       {session.isHost && pendingDrawRequests.length > 0 && (
-        <div className="fixed top-16 right-4 z-50 flex flex-col gap-2 max-w-sm w-full animate-in fade-in slide-in-from-top-3 duration-200">
+        <div className="fixed top-[72px] left-1/2 -translate-x-1/2 z-40 flex flex-col gap-2 max-w-sm w-[calc(100vw-24px)]">
           {pendingDrawRequests.map((req) => (
             <div
               key={req.participantId}
-              className="bg-[#FAF8F3] border-2 border-[#15162B] hard-shadow-md rounded-2xl p-3.5 flex items-center justify-between gap-3"
+              className="bg-[#F8F7F2] border-2 border-[#15162B] shadow-[4px_4px_0px_#15162B] rounded-2xl p-3 flex items-center justify-between gap-3"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-[#FFF9D6] border-2 border-[#15162B] text-[#15162B] flex items-center justify-center shrink-0">
-                  <Hand className="w-4 h-4 text-[#D47500]" />
+                <div className="w-8 h-8 rounded-xl bg-[#FFF4AD] border border-[#15162B] flex items-center justify-center shrink-0">
+                  <Hand className="w-4 h-4 text-[#15162B]" aria-hidden="true" />
                 </div>
                 <div className="truncate">
                   <div className="text-xs font-display font-bold text-[#15162B] truncate">
                     {req.displayName}
                   </div>
-                  <div className="text-[11px] font-mono text-[#444654]">requested to draw</div>
+                  <div className="text-[11px] text-[#52566B]">requested to draw</div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   onClick={() => grantDrawPermission(req.participantId)}
-                  className="px-3 py-1 bg-[#3355FF] hover:bg-[#2545D9] text-white border-2 border-[#15162B] hard-shadow-xs rounded-lg text-xs font-display font-bold transition-all flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1 bg-[#3655FF] hover:bg-[#2444EE] text-white border border-[#15162B] rounded-lg text-xs font-display font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <CheckCircle className="w-3.5 h-3.5" />
                   <span>Approve</span>
                 </button>
                 <button
                   onClick={() => denyDrawPermission(req.participantId)}
-                  className="px-2.5 py-1 bg-white hover:bg-neutral-100 text-[#15162B] border-2 border-[#15162B] rounded-lg text-xs font-display font-bold transition-colors flex items-center gap-1 cursor-pointer"
+                  className="px-2 py-1 bg-white hover:bg-[#FFDAD5] text-[#15162B] border border-[#15162B] rounded-lg text-xs font-display font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <XCircle className="w-3.5 h-3.5" />
                   <span>Deny</span>
@@ -263,150 +363,97 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
         </div>
       )}
 
-      {/* Floating Prompt for Browser Audio Playback Permission */}
-      {needsAudioClick && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-40 animate-in fade-in zoom-in-95">
+      {/* Optional First-Time Tour Invitation (non-blocking) */}
+      {!tour.hasSeenTour && !tour.isTourOpen && !tourPromptDismissed && (
+        <div className="fixed bottom-16 right-4 z-30 hidden md:flex items-center gap-2 bg-[#F8F7F2] border-2 border-[#15162B] shadow-[3px_3px_0px_#15162B] rounded-2xl px-3.5 py-2 text-xs">
+          <span className="font-display font-semibold text-[#15162B]">New here?</span>
           <button
-            onClick={startAudioPlayback}
-            className="flex items-center gap-2 px-4 py-2 bg-[#FFDD33] hover:bg-[#FFD41A] text-[#15162B] border-2 border-[#15162B] hard-shadow-md rounded-2xl text-xs font-display font-extrabold cursor-pointer animate-pulse"
-            title="Click to hear room audio"
+            type="button"
+            onClick={tour.startTour}
+            className="px-2.5 py-1 bg-[#3655FF] text-white rounded-lg font-display font-semibold cursor-pointer"
           >
-            <Volume2 className="w-4 h-4 text-[#15162B]" />
-            <span>Click to enable audio / join voice</span>
+            Quick tour
+          </button>
+          <button
+            type="button"
+            onClick={() => setTourPromptDismissed(true)}
+            className="text-[#52566B] hover:text-[#15162B] cursor-pointer px-1"
+          >
+            Dismiss
           </button>
         </div>
       )}
 
-      {/* Main Studio Area */}
-      <div className="flex-1 flex overflow-hidden relative">
-        {/* Left Rail: 3-state Participant Rail (hidden on mobile screen, accessible via bottom bar) */}
-        <div className="hidden md:flex">
-          <ParticipantRail
-            participants={participants}
-            currentParticipantId={myParticipantId}
-            isHost={session.isHost}
-            isMuted={currentMuted}
-            isSpeaking={currentSpeaking}
-            voiceStatus={voiceStatus}
-            isListenOnly={isListenOnly}
-            needsAudioClick={needsAudioClick}
-            onStartAudio={startAudioPlayback}
-            onRetryVoice={retryVoice}
-            speakingIdentities={speakingIdentities}
-            mutedIdentities={mutedIdentities}
-            onToggleMute={handleToggleMute}
-            onLeaveRoom={onLeave}
-            onToggleSimulateSpeak={toggleWsSpeaking}
-            onGrantDrawPermission={grantDrawPermission}
-            onRevokeDrawPermission={revokeDrawPermission}
-          />
-        </div>
+      {/* Full-Viewport Workspace Canvas (Stays mounted regardless of panel state) */}
+      <main className="flex-1 relative flex overflow-hidden bg-[#FCFCFD]">
+        <WhiteboardCanvas
+          roomId={room.id}
+          user={whiteboardUser}
+          token={localStorage.getItem('auth_token')}
+          canDraw={canDraw}
+          onRequestDraw={requestDrawPermission}
+          drawRequestSent={drawRequestSent}
+          drawRequestFeedback={drawRequestFeedback}
+          onSyncStatusChange={handleSyncStatusChange}
+          onInviteFriends={() => setInviteOpen(true)}
+          onToast={pushToast}
+        />
 
-        {/* Mobile floating pill when on small screens */}
-        <div className="md:hidden absolute top-3 left-3 z-30">
-          <button
-            onClick={() => setMobileSheetOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF8F3] border-2 border-[#15162B] hard-shadow-xs rounded-full text-xs font-display font-bold text-[#15162B] cursor-pointer"
-          >
-            <Users className="w-3.5 h-3.5 text-[#3355FF]" />
-            <span>{participants.length}</span>
-          </button>
-        </div>
+        {/* Collapsible Right Participant Panel (Overlay — never resizes canvas) */}
+        <ParticipantPanel
+          isOpen={participantPanelOpen}
+          onClose={() => setParticipantPanelOpen(false)}
+          onOpenInvite={() => setInviteOpen(true)}
+          participants={participants}
+          currentParticipantId={myParticipantId}
+          isHost={session.isHost}
+          isMuted={currentMuted}
+          isSpeaking={currentSpeaking}
+          speakingIdentities={speakingIdentities}
+          mutedIdentities={mutedIdentities}
+          onGrantDrawPermission={grantDrawPermission}
+          onRevokeDrawPermission={revokeDrawPermission}
+        />
+      </main>
 
-        {/* Dominant Whiteboard Area (~80% width per DESIGN.md) */}
-        <main className="flex-1 relative flex overflow-hidden pb-14 md:pb-0 bg-white">
-          <WhiteboardCanvas
-            roomId={room.id}
-            user={whiteboardUser}
-            token={localStorage.getItem('auth_token')}
-            canDraw={canDraw}
-            onRequestDraw={requestDrawPermission}
-            drawRequestSent={drawRequestSent}
-            drawRequestFeedback={drawRequestFeedback}
-          />
-        </main>
-      </div>
+      {/* Independent Floating Bottom-Left Voice Dock */}
+      <VoiceDock
+        voiceStatus={voiceStatus}
+        isMuted={currentMuted}
+        isSpeaking={currentSpeaking}
+        isListenOnly={isListenOnly}
+        needsAudioClick={needsAudioClick}
+        activeSpeakerName={activeSpeakerName}
+        onToggleMute={handleToggleMute}
+        onStartAudio={startAudioPlayback}
+        onRetryVoice={retryVoice}
+      />
 
-      {/* Mobile persistent bottom bar per DESIGN.md */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 h-14 bg-[#FAF8F3] border-t-2 border-[#15162B] px-4 flex items-center justify-between z-30">
-        <button
-          onClick={handleToggleMute}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-display font-bold border-2 border-[#15162B] cursor-pointer ${
-            currentMuted ? 'bg-[#FFE3E0] text-[#FF5B4C]' : 'bg-white text-[#15162B]'
-          }`}
-        >
-          {currentMuted ? (
-            <MicOff className="w-4 h-4 text-[#FF5B4C]" />
-          ) : (
-            <Mic className="w-4 h-4 text-[#3355FF]" />
-          )}
-          <span>{currentMuted ? 'Unmute' : 'Mute Mic'}</span>
-        </button>
+      {/* Leave Room Confirmation Dialog */}
+      <LeaveRoomDialog
+        isOpen={leaveDialogOpen}
+        onClose={() => setLeaveDialogOpen(false)}
+        onConfirmLeave={() => {
+          setLeaveDialogOpen(false);
+          onLeave();
+        }}
+        isHost={session.isHost}
+        roomName={room.name}
+      />
 
-        <button
-          onClick={() => setMobileSheetOpen(true)}
-          className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-display font-bold text-[#15162B] bg-white border-2 border-[#15162B] cursor-pointer"
-        >
-          <Users className="w-4 h-4 text-[#3355FF]" />
-          <span>{participants.length}</span>
-        </button>
+      {/* First-Time Guided Workspace Tour */}
+      <WorkspaceTour
+        isOpen={tour.isTourOpen}
+        currentStep={tour.currentStep}
+        stepIndex={tour.stepIndex}
+        totalSteps={tour.totalSteps}
+        onNext={tour.nextStep}
+        onPrev={tour.prevStep}
+        onClose={tour.closeTour}
+      />
 
-        <button
-          onClick={onLeave}
-          className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-display font-bold text-[#FF5B4C] bg-white hover:bg-[#FFE3E0] border-2 border-[#15162B] cursor-pointer"
-        >
-          <LogOut className="w-4 h-4" />
-          <span>Leave</span>
-        </button>
-      </div>
-
-      {/* Mobile participant bottom sheet */}
-      {mobileSheetOpen && (
-        <div className="md:hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex flex-col justify-end">
-          <div className="bg-[#FAF8F3] rounded-t-3xl p-5 max-h-[70vh] flex flex-col hard-shadow-xl border-t-2 border-[#15162B]">
-            <div className="flex items-center justify-between pb-3 border-b-2 border-[#15162B]/10">
-              <h3 className="text-sm font-display font-bold text-[#15162B]">
-                Participants ({participants.length})
-              </h3>
-              <button
-                onClick={() => setMobileSheetOpen(false)}
-                className="px-2.5 py-1 text-xs font-display font-bold text-[#15162B] bg-white border border-[#15162B] rounded-md cursor-pointer"
-              >
-                Close
-              </button>
-            </div>
-
-            <div className="py-3 space-y-2 overflow-y-auto flex-1">
-              {participants.map((p) => {
-                const isSelf = p.participantId === myParticipantId;
-                return (
-                  <div
-                    key={p.participantId}
-                    className="flex items-center justify-between p-2.5 rounded-xl bg-white border-2 border-[#15162B] hard-shadow-xs"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <div
-                        style={{ backgroundColor: p.color || '#3355FF' }}
-                        className="w-7 h-7 rounded-full text-white border border-[#15162B] flex items-center justify-center text-xs font-bold"
-                      >
-                        {p.displayName.slice(0, 1).toUpperCase()}
-                      </div>
-                      <div className="text-xs font-display font-bold text-[#15162B]">
-                        {p.displayName} {isSelf && '(you)'}
-                      </div>
-                    </div>
-                    {p.muted ? (
-                      <MicOff className="w-3.5 h-3.5 text-[#444654]" />
-                    ) : (
-                      <Mic className="w-3.5 h-3.5 text-[#3355FF]" />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Accessible Live-Region Toast Notifications */}
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 };

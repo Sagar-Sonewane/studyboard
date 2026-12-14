@@ -2,7 +2,8 @@ import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { Tldraw, Editor } from '@tldraw/tldraw';
 import { GeoShapeGeoStyle, createShapeId, AssetRecordType, TLAsset } from '@tldraw/tlschema';
 import { WhiteboardToolbar } from './WhiteboardToolbar';
-import { useYjsWhiteboardSync } from '../../lib/yjs-sync';
+import { EmptyBoardWelcome } from '../room/EmptyBoardWelcome';
+import { useYjsWhiteboardSync, YjsSyncStatus } from '../../lib/yjs-sync';
 import { forkBoard, uploadRoomFile } from '../../lib/api';
 import { renderPdfToPages } from '../../lib/pdf-renderer';
 import {
@@ -11,7 +12,7 @@ import {
   ZoomIn,
   ZoomOut,
   Maximize,
-  Radio,
+  Maximize2,
   Lock,
   ArrowLeft,
   CheckCircle2,
@@ -37,6 +38,9 @@ interface WhiteboardCanvasProps {
   drawRequestSent?: boolean;
   drawRequestFeedback?: string | null;
   onUploadFile?: () => void;
+  onSyncStatusChange?: (status: YjsSyncStatus, isSynced: boolean, reconnect?: () => void) => void;
+  onInviteFriends?: () => void;
+  onToast?: (message: string, type?: 'success' | 'error' | 'info') => void;
 }
 
 export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
@@ -48,6 +52,9 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   drawRequestSent = false,
   drawRequestFeedback = null,
   onUploadFile,
+  onSyncStatusChange,
+  onInviteFriends,
+  onToast,
 }) => {
   const [isForked, setIsForked] = useState(false);
   const [forkedBoardId, setForkedBoardId] = useState<string | null>(null);
@@ -56,6 +63,9 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [isForking, setIsForking] = useState(false);
+  const [welcomeDismissed, setWelcomeDismissed] = useState(false);
+  const [hasBoardContent, setHasBoardContent] = useState(false);
+  const canvasWrapperRef = useRef<HTMLDivElement | null>(null);
 
   // File Upload & Annotation Layer State (Phase 6)
   const [isUploading, setIsUploading] = useState(false);
@@ -85,6 +95,29 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   });
 
   const isUpdatingCameraProgrammatically = useRef(false);
+
+  // Report sync status up to RoomHeader
+  useEffect(() => {
+    onSyncStatusChange?.(syncState.status, syncState.isSynced, syncState.reconnect);
+  }, [syncState.status, syncState.isSynced, syncState.reconnect, onSyncStatusChange]);
+
+  // Check if board has any shapes (for EmptyBoardWelcome dismissal)
+  useEffect(() => {
+    if (!editor || hasBoardContent) return;
+    const checkShapes = () => {
+      try {
+        if (editor.getCurrentPageShapes().length > 0) {
+          setHasBoardContent(true);
+          setWelcomeDismissed(true);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    checkShapes();
+    const unsub = editor.store.listen(checkShapes, { scope: 'document' });
+    return () => unsub();
+  }, [editor, hasBoardContent]);
 
   // Sync readonly state with canDraw permission
   useEffect(() => {
@@ -524,99 +557,56 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
 
   return (
     <div
-      className={`relative w-full h-full flex-1 overflow-hidden bg-white ${
+      ref={canvasWrapperRef}
+      className={`relative w-full h-full flex-1 overflow-hidden bg-[#FCFCFD] ${
         !showAnnotations ? 'sb-hide-annotations' : ''
       }`}
     >
-      {/* Top Banner when in Forked / Personal Copy Mode */}
+      {/* Top Banner when in Private Copy Mode */}
       {isForked ? (
-        <div className="absolute top-3.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-4 py-2 bg-[#15162B] text-white border-2 border-[#15162B] hard-shadow-sm rounded-2xl text-xs animate-in fade-in slide-in-from-top-2 duration-200 font-sans">
-          <div className="flex items-center gap-1.5 font-display font-bold text-[#FFDD33]">
+        <div className="absolute top-3.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-4 py-2 bg-[#15162B] text-white border-2 border-[#15162B] shadow-[3px_3px_0px_#3655FF] rounded-2xl text-xs animate-in fade-in slide-in-from-top-2 duration-200 font-sans">
+          <div className="flex items-center gap-1.5 font-display font-bold text-[#FFDB35]">
             <Lock className="w-3.5 h-3.5" />
-            <span>Personal Copy · Private Board</span>
+            <span>Private board · Changes stay local to you</span>
           </div>
           <div className="w-px h-3.5 bg-white/20" />
           <button
             onClick={handleSwitchToShared}
-            className="flex items-center gap-1 text-white hover:text-[#FFDD33] transition-colors font-display font-bold cursor-pointer"
+            className="flex items-center gap-1 text-white hover:text-[#FFDB35] transition-colors font-display font-bold cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Switch to shared board</span>
+            <span>Return to shared board</span>
           </button>
         </div>
-      ) : (
-        /* Top Status Indicator & Follow-Host Controls for Shared Board */
-        <div className="absolute top-3.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 font-sans max-w-[90vw] overflow-x-auto">
-          {/* Live Sync Status */}
-          <div
-            className={`flex items-center gap-2 px-3 py-1 border-2 border-[#15162B] hard-shadow-xs rounded-full text-xs font-mono font-bold ${
-              syncState.isConnected && syncState.isSynced
-                ? 'bg-[#FAF8F3] text-[#15162B]'
-                : syncState.status === 'reconnecting' || syncState.status === 'connecting'
-                ? 'bg-[#FFF9D6] text-[#B87A00]'
-                : 'bg-[#FFE3E0] text-[#FF5B4C]'
-            }`}
-          >
-            {syncState.isConnected && syncState.isSynced ? (
-              <>
-                <div className="w-2 h-2 rounded-full bg-[#00AA72] animate-pulse shrink-0" />
-                <span className="whitespace-nowrap">Canvas synced</span>
-              </>
-            ) : syncState.status === 'connecting' ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 text-[#3355FF] animate-spin shrink-0" />
-                <span className="whitespace-nowrap">Connecting canvas...</span>
-              </>
-            ) : syncState.status === 'reconnecting' ? (
-              <>
-                <Radio className="w-3.5 h-3.5 text-[#D47500] animate-pulse shrink-0" />
-                <span className="whitespace-nowrap">Reconnecting...</span>
-              </>
+      ) : !isHost ? (
+        /* Follow-Host Viewport Pill (for non-hosts) */
+        <div className="absolute top-3.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 font-sans">
+          <div className="flex items-center gap-1.5 px-3 py-1 bg-white border-[1.5px] border-[#15162B] shadow-[2px_2px_0px_#15162B] rounded-full text-xs font-display font-semibold">
+            {isFollowingHost ? (
+              <div className="flex items-center gap-1.5 text-[#3655FF]">
+                <Eye className="w-3.5 h-3.5 text-[#3655FF]" />
+                <span>Following host</span>
+                <button
+                  onClick={() => setIsFollowingHost(false)}
+                  className="ml-1 text-[#52566B] hover:text-[#15162B] transition-colors cursor-pointer"
+                  title="Stop following host viewport"
+                >
+                  <EyeOff className="w-3.5 h-3.5" />
+                </button>
+              </div>
             ) : (
-              <>
-                <AlertCircle className="w-3.5 h-3.5 text-[#FF5B4C] shrink-0" />
-                <span className="whitespace-nowrap">Sync offline</span>
-                {syncState.reconnect && (
-                  <button
-                    onClick={syncState.reconnect}
-                    className="ml-1 px-2 py-0.5 bg-[#FF5B4C] hover:bg-[#E0483A] text-white rounded-md text-[10px] font-sans font-bold cursor-pointer transition-colors"
-                  >
-                    Retry
-                  </button>
-                )}
-              </>
+              <button
+                onClick={handleJumpToHost}
+                className="flex items-center gap-1.5 text-[#15162B] hover:text-[#3655FF] transition-colors cursor-pointer"
+                title="Snap and follow host viewport"
+              >
+                <Eye className="w-3.5 h-3.5 text-[#3655FF]" />
+                <span>Jump to host</span>
+              </button>
             )}
           </div>
-
-          {/* Follow-Host Viewport Pill (for non-hosts) */}
-          {!isHost && (
-            <div className="flex items-center gap-1.5 px-3 py-1 bg-[#FAF8F3] border-2 border-[#15162B] hard-shadow-xs rounded-full text-xs font-display font-bold">
-              {isFollowingHost ? (
-                <div className="flex items-center gap-1.5 text-[#3355FF]">
-                  <Eye className="w-3.5 h-3.5 text-[#3355FF] animate-pulse" />
-                  <span>Following host</span>
-                  <button
-                    onClick={() => setIsFollowingHost(false)}
-                    className="ml-1 text-[11px] text-[#444654] hover:text-[#15162B] transition-colors cursor-pointer"
-                    title="Stop following host viewport"
-                  >
-                    <EyeOff className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ) : (
-                <button
-                  onClick={handleJumpToHost}
-                  className="flex items-center gap-1.5 text-[#15162B] hover:text-[#3355FF] transition-colors cursor-pointer"
-                  title="Snap and follow host viewport"
-                >
-                  <Eye className="w-3.5 h-3.5 text-[#3355FF]" />
-                  <span>Jump to host</span>
-                </button>
-              )}
-            </div>
-          )}
         </div>
-      )}
+      ) : null}
 
       {/* Selected Shape Author Attribution Tooltip */}
       {selectedAuthor && (
@@ -648,9 +638,29 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
         </div>
       )}
 
-      {/* Tldraw Canvas Engine with hidden default UI */}
+      {/* Temporary Empty Board Welcome Overlay (local per-session, never synced) */}
+      {syncState.isSynced && !isForked && !welcomeDismissed && !hasBoardContent && (
+        <EmptyBoardWelcome
+          canDraw={canDraw}
+          onStartDrawing={() => {
+            setWelcomeDismissed(true);
+            handleToolSelect('draw');
+          }}
+          onUploadPdf={() => {
+            setWelcomeDismissed(true);
+            handleTriggerUpload();
+          }}
+          onInviteFriends={() => {
+            setWelcomeDismissed(true);
+            onInviteFriends?.();
+          }}
+          onDismiss={() => setWelcomeDismissed(true)}
+        />
+      )}
+
+      {/* Tldraw Canvas Engine with subtle dot-grid background */}
       <div
-        className="absolute inset-0 z-0 bg-white"
+        className="absolute inset-0 z-0 sb-dot-grid bg-[#FCFCFD]"
         key={isForked ? `forked-${forkedBoardId}` : `shared-${roomId}`}
       >
         <Tldraw
@@ -661,7 +671,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
         />
       </div>
 
-      {/* Right Rail: Custom Vertical Icon Toolbar per DESIGN.md */}
+      {/* Left Floating Drawing Toolbar */}
       <WhiteboardToolbar
         editor={editor}
         activeTool={activeTool}
@@ -674,109 +684,128 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
         drawRequestFeedback={drawRequestFeedback}
       />
 
-      {/* Canvas-Anchored Action: Upload File (bottom-left corner per StudySync Design) */}
-      <div className="absolute bottom-4 left-4 z-20 flex items-center gap-2 font-sans">
+      {/* Bottom-Centre Utility Controls */}
+      <div className="hidden md:flex absolute bottom-4 left-1/2 -translate-x-1/2 z-20 items-center gap-1.5 bg-white/95 border-[1.5px] border-[#15162B] shadow-[3px_3px_0px_#15162B] rounded-2xl p-1 font-sans">
         <button
+          data-tour="upload-file"
           onClick={handleTriggerUpload}
           disabled={!canDraw || isUploading}
-          className="flex items-center gap-1.5 px-3 py-2 bg-[#FAF8F3] hover:bg-white border-2 border-[#15162B] hard-shadow-xs rounded-xl text-xs font-display font-bold text-[#15162B] transition-transform cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
-          title="Upload document, image, or PDF (up to 10MB)"
+          className="flex items-center gap-1.5 px-3 py-1.5 hover:bg-[#F8F7F2] rounded-xl text-xs font-display font-semibold text-[#15162B] transition-colors cursor-pointer disabled:opacity-45 disabled:pointer-events-none"
+          title="Upload image or PDF (up to 10MB)"
         >
           {isUploading ? (
-            <Loader2 className="w-4 h-4 text-[#3355FF] animate-spin" />
+            <Loader2 className="w-3.5 h-3.5 text-[#3655FF] animate-spin" />
           ) : (
-            <UploadCloud className="w-4 h-4 text-[#3355FF]" />
+            <UploadCloud className="w-3.5 h-3.5 text-[#3655FF]" />
           )}
           <span>{isUploading ? uploadProgressText || 'Uploading...' : 'Upload file'}</span>
         </button>
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif,.pdf,application/pdf"
-          onChange={handleFileSelected}
-          className="hidden"
-        />
+        <div className="w-px h-4 bg-[#DCDDE5]" aria-hidden="true" />
 
-        {/* Canvas-Anchored Annotation Layer Toggle (Highlighter & Pen on/off) */}
         <button
           onClick={() => setShowAnnotations(!showAnnotations)}
-          className={`hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl border-2 border-[#15162B] hard-shadow-xs text-xs font-display font-bold transition-transform cursor-pointer ${
+          aria-pressed={showAnnotations}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-display font-semibold transition-colors cursor-pointer ${
             showAnnotations
-              ? 'bg-[#FAF8F3] text-[#15162B] hover:bg-white'
-              : 'bg-[#FFF9D6] text-[#B87A00] hover:bg-[#FFF3C2]'
+              ? 'bg-[#EAF0FF] text-[#3655FF]'
+              : 'text-[#52566B] hover:bg-[#F8F7F2]'
           }`}
           title={showAnnotations ? 'Hide ink & highlighter annotations' : 'Show ink & highlighter annotations'}
         >
           {showAnnotations ? (
-            <>
-              <Highlighter className="w-4 h-4 text-[#3355FF]" />
-              <span>Annotations: on</span>
-            </>
+            <Highlighter className="w-3.5 h-3.5" />
           ) : (
-            <>
-              <EyeOff className="w-4 h-4 text-[#D47500]" />
-              <span>Annotations: hidden</span>
-            </>
+            <EyeOff className="w-3.5 h-3.5" />
           )}
+          <span>Annotations</span>
         </button>
 
-        {/* Canvas-Anchored Subtle Zoom Controls */}
-        <div className="hidden md:flex items-center gap-1 bg-[#FAF8F3] border-2 border-[#15162B] hard-shadow-xs rounded-xl p-1 text-[#15162B]">
-          <button
-            onClick={handleZoomOut}
-            className="p-1 rounded-lg hover:bg-white transition-colors cursor-pointer"
-            title="Zoom out (-)"
-          >
-            <ZoomOut className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={handleResetZoom}
-            className="px-1.5 py-0.5 text-xs font-mono font-bold hover:bg-white rounded-md transition-colors cursor-pointer"
-            title="Reset zoom (100%)"
-          >
-            {zoomLevel}%
-          </button>
-          <button
-            onClick={handleZoomIn}
-            className="p-1 rounded-lg hover:bg-white transition-colors cursor-pointer"
-            title="Zoom in (+)"
-          >
-            <ZoomIn className="w-3.5 h-3.5" />
-          </button>
-          <div className="w-px h-3.5 bg-[#15162B]/20 mx-0.5" />
-          <button
-            onClick={handleZoomToFit}
-            className="p-1 rounded-lg hover:bg-white transition-colors cursor-pointer"
-            title="Zoom to fit (Shift+1)"
-          >
-            <Maximize className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
+        <div className="w-px h-4 bg-[#DCDDE5]" aria-hidden="true" />
 
-      {/* Canvas-Anchored Action: Fork My Board / Back to Shared (bottom-right corner per StudySync Design) */}
-      <div className="absolute bottom-4 right-16 z-20 hidden sm:block font-sans">
         {isForked ? (
           <button
+            data-tour="private-copy"
             onClick={handleSwitchToShared}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-[#3355FF] text-white border-2 border-[#15162B] hard-shadow-xs rounded-xl text-xs font-display font-bold hover:bg-[#2545D9] transition-transform cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#3655FF] text-white rounded-xl text-xs font-display font-semibold hover:bg-[#2444EE] transition-colors cursor-pointer"
             title="Return to live shared room board"
           >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>View shared board</span>
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>Shared board</span>
           </button>
         ) : (
           <button
-            onClick={handleForkBoard}
+            data-tour="private-copy"
+            onClick={() => {
+              handleForkBoard();
+              onToast?.('Created private board copy', 'success');
+            }}
             disabled={isForking}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-[#FAF8F3] hover:bg-white text-[#15162B] border-2 border-[#15162B] hard-shadow-xs rounded-xl text-xs font-display font-bold transition-transform cursor-pointer disabled:opacity-50"
-            title="Fork your own private copy of this whiteboard"
+            className="flex items-center gap-1.5 px-3 py-1.5 hover:bg-[#E7E5FF] text-[#15162B] rounded-xl text-xs font-display font-semibold transition-colors cursor-pointer disabled:opacity-50"
+            title="Create a separate private copy without changing the shared board"
           >
-            <GitFork className="w-4 h-4 text-[#3355FF]" />
-            <span>{isForking ? 'Forking...' : 'Fork my board'}</span>
+            <GitFork className="w-3.5 h-3.5 text-[#3655FF]" />
+            <span>{isForking ? 'Copying...' : 'Make a private copy'}</span>
           </button>
         )}
+      </div>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif,.pdf,application/pdf"
+        onChange={handleFileSelected}
+        className="hidden"
+      />
+
+      {/* Bottom-Right Viewport Controls */}
+      <div className="hidden sm:flex absolute bottom-4 right-4 z-20 items-center gap-1 bg-white/95 border-[1.5px] border-[#15162B] shadow-[3px_3px_0px_#15162B] rounded-xl p-1 text-[#15162B] font-sans">
+        <button
+          onClick={handleZoomOut}
+          className="p-1.5 rounded-lg hover:bg-[#F8F7F2] transition-colors cursor-pointer"
+          title="Zoom out (-)"
+          aria-label="Zoom out"
+        >
+          <ZoomOut className="w-3.5 h-3.5" />
+        </button>
+        <button
+          onClick={handleResetZoom}
+          className="px-2 py-0.5 text-xs font-mono font-bold hover:bg-[#F8F7F2] rounded-md transition-colors cursor-pointer min-w-[44px] text-center"
+          title="Reset zoom (100%)"
+        >
+          {zoomLevel}%
+        </button>
+        <button
+          onClick={handleZoomIn}
+          className="p-1.5 rounded-lg hover:bg-[#F8F7F2] transition-colors cursor-pointer"
+          title="Zoom in (+)"
+          aria-label="Zoom in"
+        >
+          <ZoomIn className="w-3.5 h-3.5" />
+        </button>
+        <div className="w-px h-3.5 bg-[#DCDDE5] mx-0.5" aria-hidden="true" />
+        <button
+          onClick={handleZoomToFit}
+          className="p-1.5 rounded-lg hover:bg-[#F8F7F2] transition-colors cursor-pointer"
+          title="Fit to screen (Shift+1)"
+          aria-label="Fit to screen"
+        >
+          <Maximize className="w-3.5 h-3.5" />
+        </button>
+        <button
+          onClick={() => {
+            if (document.fullscreenElement) {
+              document.exitFullscreen().catch(() => {});
+            } else {
+              canvasWrapperRef.current?.requestFullscreen?.().catch(() => {});
+            }
+          }}
+          className="p-1.5 rounded-lg hover:bg-[#F8F7F2] transition-colors cursor-pointer"
+          title="Toggle fullscreen"
+          aria-label="Toggle fullscreen"
+        >
+          <Maximize2 className="w-3.5 h-3.5" />
+        </button>
       </div>
     </div>
   );

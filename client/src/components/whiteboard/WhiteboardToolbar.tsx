@@ -20,6 +20,7 @@ import {
   Lock,
   Hand,
   Check,
+  MoreHorizontal,
 } from 'lucide-react';
 
 export type ActiveTool =
@@ -185,37 +186,37 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
   // When participant does not have draw permission (Locked Mode)
   if (!canDraw) {
     return (
-      <aside className="fixed md:absolute right-3 top-1/2 -translate-y-1/2 z-30 select-none flex flex-col gap-2 font-sans">
-        <div className="bg-[#FAF8F3] border-2 border-[#15162B] hard-shadow-md rounded-2xl p-3 flex flex-col items-center gap-2 max-w-[130px] text-center">
-          <div className="w-8 h-8 rounded-xl bg-[#FFF9D6] border-2 border-[#15162B] flex items-center justify-center text-[#15162B]">
-            <Lock className="w-4 h-4 text-[#D47500]" />
+      <aside className="fixed md:absolute left-4 top-1/2 -translate-y-1/2 z-30 select-none flex flex-col gap-2 font-sans">
+        <div className="bg-[#F8F7F2] border-2 border-[#15162B] shadow-[3px_3px_0px_#15162B] rounded-2xl p-3 flex flex-col items-center gap-2 max-w-[140px] text-center">
+          <div className="w-8 h-8 rounded-xl bg-[#FFF4AD] border-[1.5px] border-[#15162B] flex items-center justify-center text-[#15162B]">
+            <Lock className="w-4 h-4 text-[#15162B]" />
           </div>
 
-          <div className="text-[11px] font-display font-bold text-[#15162B] leading-tight">
-            Drawing locked
+          <div className="text-xs font-display font-bold text-[#15162B] leading-tight">
+            View only
           </div>
 
           <button
             onClick={onRequestDraw}
             disabled={drawRequestSent}
-            className="w-full py-1.5 px-2 bg-[#3355FF] text-white hover:bg-[#2545D9] disabled:bg-neutral-200 disabled:text-neutral-500 border-2 border-[#15162B] hard-shadow-xs rounded-xl text-xs font-display font-bold transition-all flex items-center justify-center gap-1 cursor-pointer disabled:cursor-default"
+            className="w-full min-h-[36px] py-1.5 px-2.5 bg-[#3655FF] text-white hover:bg-[#2444EE] disabled:bg-[#DCDDE5] disabled:text-[#52566B] border-[1.5px] border-[#15162B] shadow-[2px_2px_0px_#15162B] rounded-xl text-xs font-display font-semibold transition-all flex items-center justify-center gap-1 cursor-pointer disabled:cursor-default"
           >
             {drawRequestSent ? (
               <>
-                <Check className="w-3 h-3 text-[#FFDD33]" />
+                <Check className="w-3.5 h-3.5 text-[#FFDB35]" />
                 <span>Sent</span>
               </>
             ) : (
               <>
-                <Hand className="w-3 h-3" />
-                <span>Request</span>
+                <Hand className="w-3.5 h-3.5" />
+                <span>Request to draw</span>
               </>
             )}
           </button>
         </div>
 
         {drawRequestFeedback && (
-          <div className="bg-[#15162B] text-white text-[11px] font-mono px-3 py-1.5 rounded-xl border border-white/20 shadow-md animate-in fade-in slide-in-from-right-1 duration-150">
+          <div className="bg-[#15162B] text-white text-xs font-display px-3 py-1.5 rounded-xl border border-white/20 shadow-md">
             {drawRequestFeedback}
           </div>
         )}
@@ -226,66 +227,90 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
   const isGeoActive = activeTool === 'geo' || activeTool === 'arrow' || activeTool === 'line';
 
   return (
-    <aside className="fixed md:absolute right-3 top-1/2 -translate-y-1/2 z-30 select-none flex flex-col gap-1.5 font-sans">
-      {/* Main vertical icon toolbar per StudySync Design */}
-      <div className="flex flex-col gap-1 bg-[#FAF8F3]/95 backdrop-blur-md p-1.5 rounded-2xl border-2 border-[#15162B] hard-shadow-sm">
-        {/* 1. Select / Pointer */}
+    <aside
+      data-tour="drawing-toolbar"
+      aria-label="Whiteboard drawing toolbar"
+      className="fixed bottom-16 left-1/2 -translate-x-1/2 md:translate-x-0 md:bottom-auto md:absolute md:left-4 md:top-1/2 md:-translate-y-1/2 z-30 select-none flex md:flex-col gap-1.5 font-sans max-w-[95vw] md:max-h-[82vh]"
+    >
+      {/* Main Floating Toolbar: horizontal on mobile, vertical on desktop */}
+      <div className="flex flex-row md:flex-col items-center gap-1 bg-white/95 backdrop-blur-xs p-1.5 rounded-2xl border-2 border-[#15162B] shadow-[3px_3px_0px_#15162B] overflow-x-auto md:overflow-visible">
+        {/* GROUP 1: Navigation (Select & Hand/Pan) */}
         <button
           onClick={() => onToolSelect('select')}
-          className={`p-2 rounded-xl transition-all cursor-pointer group relative ${
+          className={`w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center shrink-0 ${
             activeTool === 'select'
-              ? 'bg-[#3355FF] text-white border-2 border-[#15162B] hard-shadow-xs'
-              : 'text-[#15162B] hover:bg-white hover:border-[#15162B]/20 border border-transparent'
+              ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
+              : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
           }`}
-          title="Select tool (v)"
+          title="Select (V)"
+          aria-label="Select (V)"
+          aria-pressed={activeTool === 'select'}
         >
-          <MousePointer className="w-4 h-4" />
-          <span className="sr-only">select</span>
+          <MousePointer className="w-[18px] h-[18px]" />
         </button>
 
-        {/* 2. Pen */}
+        <button
+          onClick={() => onToolSelect('hand')}
+          className={`hidden md:flex w-9 h-9 rounded-xl transition-all cursor-pointer items-center justify-center shrink-0 ${
+            activeTool === 'hand'
+              ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
+              : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
+          }`}
+          title="Hand / Pan (H)"
+          aria-label="Hand / Pan"
+          aria-pressed={activeTool === 'hand'}
+        >
+          <Hand className="w-[18px] h-[18px]" />
+        </button>
+
+        <div className="hidden md:block w-6 h-px bg-[#DCDDE5] my-0.5" />
+
+        {/* GROUP 2: Drawing (Pen, Highlighter, Eraser) */}
         <button
           onClick={() => onToolSelect('draw')}
-          className={`p-2 rounded-xl transition-all cursor-pointer group relative ${
+          className={`w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center shrink-0 ${
             activeTool === 'draw'
-              ? 'bg-[#3355FF] text-white border-2 border-[#15162B] hard-shadow-xs'
-              : 'text-[#15162B] hover:bg-white hover:border-[#15162B]/20 border border-transparent'
+              ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
+              : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
           }`}
-          title="Pen tool (p)"
+          title="Pen (D)"
+          aria-label="Pen"
+          aria-pressed={activeTool === 'draw'}
         >
-          <PenTool className="w-4 h-4" />
-          <span className="sr-only">pen</span>
+          <PenTool className="w-[18px] h-[18px]" />
         </button>
 
-        {/* 3. Highlighter */}
         <button
           onClick={() => onToolSelect('highlight')}
-          className={`p-2 rounded-xl transition-all cursor-pointer group relative ${
+          className={`hidden sm:flex w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer items-center justify-center shrink-0 ${
             activeTool === 'highlight'
-              ? 'bg-[#3355FF] text-white border-2 border-[#15162B] hard-shadow-xs'
-              : 'text-[#15162B] hover:bg-white hover:border-[#15162B]/20 border border-transparent'
+              ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
+              : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
           }`}
-          title="Highlighter tool (h)"
+          title="Highlighter"
+          aria-label="Highlighter"
+          aria-pressed={activeTool === 'highlight'}
         >
-          <Highlighter className="w-4 h-4" />
-          <span className="sr-only">highlighter</span>
+          <Highlighter className="w-[18px] h-[18px]" />
         </button>
 
-        {/* 4. Eraser */}
         <button
           onClick={() => onToolSelect('eraser')}
-          className={`p-2 rounded-xl transition-all cursor-pointer group relative ${
+          className={`w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center shrink-0 ${
             activeTool === 'eraser'
-              ? 'bg-[#3355FF] text-white border-2 border-[#15162B] hard-shadow-xs'
-              : 'text-[#15162B] hover:bg-white hover:border-[#15162B]/20 border border-transparent'
+              ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
+              : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
           }`}
-          title="Eraser tool (e)"
+          title="Eraser (E)"
+          aria-label="Eraser"
+          aria-pressed={activeTool === 'eraser'}
         >
-          <Eraser className="w-4 h-4" />
-          <span className="sr-only">eraser</span>
+          <Eraser className="w-[18px] h-[18px]" />
         </button>
 
-        {/* 5. Shapes with flyout */}
+        <div className="hidden md:block w-6 h-px bg-[#DCDDE5] my-0.5" />
+
+        {/* GROUP 3: Creation (Shapes, Text, Sticky note) */}
         <div className="relative" ref={shapesRef}>
           <button
             onClick={() => {
@@ -294,31 +319,33 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
                 handleShapeSelect(selectedShape);
               }
             }}
-            className={`p-2 rounded-xl transition-all cursor-pointer group relative flex items-center justify-center ${
+            className={`w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center shrink-0 ${
               isGeoActive
-                ? 'bg-[#3355FF] text-white border-2 border-[#15162B] hard-shadow-xs'
-                : 'text-[#15162B] hover:bg-white hover:border-[#15162B]/20 border border-transparent'
+                ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
+                : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
             }`}
-            title="Shapes (r)"
+            title="Shapes (R)"
+            aria-label="Shapes"
+            aria-expanded={shapesMenuOpen}
           >
             {selectedShape === 'ellipse' ? (
-              <Circle className="w-4 h-4" />
+              <Circle className="w-[18px] h-[18px]" />
             ) : selectedShape === 'triangle' ? (
-              <Triangle className="w-4 h-4" />
+              <Triangle className="w-[18px] h-[18px]" />
             ) : selectedShape === 'diamond' ? (
-              <Diamond className="w-4 h-4" />
+              <Diamond className="w-[18px] h-[18px]" />
             ) : selectedShape === 'arrow' ? (
-              <ArrowRight className="w-4 h-4" />
+              <ArrowRight className="w-[18px] h-[18px]" />
             ) : selectedShape === 'line' ? (
-              <Minus className="w-4 h-4" />
+              <Minus className="w-[18px] h-[18px]" />
             ) : (
-              <Square className="w-4 h-4" />
+              <Square className="w-[18px] h-[18px]" />
             )}
           </button>
 
-          {/* Shapes flyout menu (left side of rail) */}
+          {/* Shapes flyout menu (opens right of left rail on desktop, above on mobile) */}
           {shapesMenuOpen && (
-            <div className="absolute right-14 top-0 bg-[#FAF8F3] border-2 border-[#15162B] hard-shadow-md rounded-2xl p-2 flex items-center gap-1.5 z-40 animate-in fade-in zoom-in-95 duration-100">
+            <div className="fixed md:absolute bottom-28 left-1/2 -translate-x-1/2 md:translate-x-0 md:bottom-auto md:left-14 md:top-0 bg-[#F8F7F2] border-2 border-[#15162B] shadow-[4px_4px_0px_#15162B] rounded-2xl p-2 flex items-center gap-1.5 z-40 animate-in fade-in zoom-in-95 duration-100">
               {SHAPES.map((shape) => {
                 const Icon = shape.icon;
                 const isSelected = selectedShape === shape.id;
@@ -326,12 +353,13 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
                   <button
                     key={shape.id}
                     onClick={() => handleShapeSelect(shape.id)}
-                    className={`p-2 rounded-xl transition-all cursor-pointer ${
+                    className={`w-9 h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center ${
                       isSelected
-                        ? 'bg-[#3355FF] text-white border-2 border-[#15162B] hard-shadow-xs'
-                        : 'text-[#15162B] hover:bg-white hover:border-[#15162B]/20 border border-transparent'
+                        ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
+                        : 'text-[#15162B] hover:bg-white border border-transparent'
                     }`}
                     title={shape.label}
+                    aria-label={shape.label}
                   >
                     <Icon className="w-4 h-4" />
                   </button>
@@ -341,54 +369,56 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
           )}
         </div>
 
-        {/* 6. Text */}
         <button
           onClick={() => onToolSelect('text')}
-          className={`p-2 rounded-xl transition-all cursor-pointer group relative ${
+          className={`w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center shrink-0 ${
             activeTool === 'text'
-              ? 'bg-[#3355FF] text-white border-2 border-[#15162B] hard-shadow-xs'
-              : 'text-[#15162B] hover:bg-white hover:border-[#15162B]/20 border border-transparent'
+              ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
+              : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
           }`}
-          title="Text tool (t)"
+          title="Text (T)"
+          aria-label="Text"
+          aria-pressed={activeTool === 'text'}
         >
-          <Type className="w-4 h-4" />
-          <span className="sr-only">text</span>
+          <Type className="w-[18px] h-[18px]" />
         </button>
 
-        {/* 7. Sticky Note */}
         <button
           onClick={() => onToolSelect('note')}
-          className={`p-2 rounded-xl transition-all cursor-pointer group relative ${
+          className={`hidden sm:flex w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer items-center justify-center shrink-0 ${
             activeTool === 'note'
-              ? 'bg-[#3355FF] text-white border-2 border-[#15162B] hard-shadow-xs'
-              : 'text-[#15162B] hover:bg-white hover:border-[#15162B]/20 border border-transparent'
+              ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
+              : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
           }`}
-          title="Sticky note tool (n)"
+          title="Sticky note (N)"
+          aria-label="Sticky note"
+          aria-pressed={activeTool === 'note'}
         >
-          <StickyNote className="w-4 h-4" />
-          <span className="sr-only">note</span>
+          <StickyNote className="w-[18px] h-[18px]" />
         </button>
 
-        {/* Divider */}
-        <div className="h-px bg-[#15162B]/15 my-1 mx-1" />
+        <div className="hidden md:block w-6 h-px bg-[#DCDDE5] my-0.5" />
 
-        {/* 8. Palette & Styling Popover (Color, Stroke Size, Dash Style) */}
+        {/* GROUP 4: Appearance & Tool Settings */}
         <div className="relative" ref={paletteRef}>
           <button
             onClick={() => setPaletteMenuOpen((prev) => !prev)}
-            className={`p-2 rounded-xl transition-all cursor-pointer group relative ${
+            className={`w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center shrink-0 ${
               paletteMenuOpen
-                ? 'bg-[#FFDD33] text-[#15162B] border-2 border-[#15162B] hard-shadow-xs'
-                : 'text-[#15162B] hover:bg-white hover:border-[#15162B]/20 border border-transparent'
+                ? 'bg-[#FFDB35] text-[#15162B] border-[1.5px] border-[#15162B]'
+                : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
             }`}
-            title="Color, stroke size and dash style"
+            title="Colour & stroke settings"
+            aria-label="Colour & stroke settings"
+            aria-expanded={paletteMenuOpen}
           >
-            <Palette className="w-4 h-4" />
+            <Palette className="w-[18px] h-[18px] hidden md:block" />
+            <MoreHorizontal className="w-[18px] h-[18px] md:hidden" />
           </button>
 
-          {/* Palette Flyout */}
+          {/* Contextual Tool Settings Popover (opens right on desktop, above on mobile) */}
           {paletteMenuOpen && (
-            <div className="absolute right-14 top-0 bg-[#FAF8F3] border-2 border-[#15162B] hard-shadow-md rounded-2xl p-3.5 z-40 w-56 animate-in fade-in zoom-in-95 duration-100 space-y-3.5">
+            <div className="fixed md:absolute bottom-28 left-1/2 -translate-x-1/2 md:translate-x-0 md:bottom-auto md:left-14 md:top-0 bg-[#F8F7F2] border-2 border-[#15162B] shadow-[4px_4px_0px_#15162B] rounded-2xl p-3.5 z-40 w-56 animate-in fade-in zoom-in-95 duration-100 space-y-3.5">
               {/* Color Selection */}
               <div>
                 <span className="text-[10px] font-mono font-bold text-[#444654] uppercase tracking-wider block mb-2">
