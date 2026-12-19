@@ -210,6 +210,7 @@ npm run dev
 | `POST` | `/api/rooms/:id/files` | Upload and attach image/PDF (10MB limit) | Participant |
 | `GET` | `/api/rooms/:id/files` | Retrieve files attached to the room | Participant |
 | `POST` | `/api/rooms/:id/boards/fork` | Clone shared whiteboard into a private board | Participant |
+| `POST` | `/api/rooms/:id/end` | End the room for all participants | Host |
 
 ### Realtime Channels
 
@@ -236,6 +237,17 @@ npm run build
 # Generate Prisma client artifacts
 npm run prisma:generate
 ```
+
+---
+
+## 📚 Documentation
+
+- [Real-Time Architecture](docs/REALTIME_ARCHITECTURE.md)
+- [Room Lifecycle & Expiration](docs/ROOM_LIFECYCLE.md)
+- [Render & Vercel Deployment Guide](docs/RENDER_DEPLOYMENT.md)
+- [Bug Fix Report](docs/BUG_FIX_REPORT.md)
+- [Multi-User Testing](docs/MULTI_USER_TESTING.md)
+- [Project Status](docs/PROJECT_STATUS.md)
 
 ---
 

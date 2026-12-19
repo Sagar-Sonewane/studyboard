@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../lib/auth-context';
 import { getRoomByInviteCode, joinRoom, RoomDetails, JoinRoomResponse } from '../../lib/api';
+import { RoomErrorScreen } from './RoomErrorScreen';
 import { X, User as UserIcon, Loader2, AlertCircle, ArrowRight } from 'lucide-react';
 import { BrandLogo } from '../shared/BrandLogo';
 import { StickyMascot } from '../shared/StickyMascot';
@@ -30,16 +31,27 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [roomErrorType, setRoomErrorType] = useState<'expired' | 'ended' | 'invalid' | null>(null);
+
   const resolveInvite = useCallback(async (rawCode: string) => {
     const cleanCode = rawCode.trim();
     if (!cleanCode) return;
 
     setResolving(true);
     setError(null);
+    setRoomErrorType(null);
     try {
       const details = await getRoomByInviteCode(cleanCode);
       setRoomDetails(details);
     } catch (err: any) {
+      const code = err?.code;
+      if (code === 'RoomEnded') {
+        setRoomErrorType('ended');
+      } else if (code === 'RoomExpired') {
+        setRoomErrorType('expired');
+      } else if (code === 'NotFound' || err?.status === 404) {
+        setRoomErrorType('invalid');
+      }
       setError(err.message || "We couldn't find a room with that code or link.");
       setRoomDetails(null);
     } finally {
@@ -98,11 +110,32 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
       });
       onClose();
     } catch (err: any) {
+      if (err?.code === 'RoomEnded') {
+        setRoomErrorType('ended');
+      } else if (err?.code === 'RoomExpired') {
+        setRoomErrorType('expired');
+      }
       setError(err.message || 'Unable to join room right now. Please try again.');
     } finally {
       setJoining(false);
     }
   };
+
+  if (isStandalone && roomErrorType) {
+    return (
+      <RoomErrorScreen
+        type={roomErrorType}
+        onJoinAnother={() => {
+          setRoomErrorType(null);
+          setError(null);
+          setRoomDetails(null);
+        }}
+        onBackHome={() => {
+          window.location.href = '/';
+        }}
+      />
+    );
+  }
 
   return (
     <div

@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X, ArrowLeft, ArrowRight } from 'lucide-react';
-import { TourStep } from '../../hooks/useRoomTour';
+import { TourStep, TourPlacement } from '../../hooks/useRoomTour';
 import { StickyMascot } from '../shared/StickyMascot';
 
 interface WorkspaceTourProps {
@@ -13,6 +14,48 @@ interface WorkspaceTourProps {
   onClose: () => void;
 }
 
+const VIEWPORT_MARGIN = 16;
+const GAP = 14;
+
+function computePlacementPosition(
+  placement: TourPlacement,
+  target: DOMRect,
+  tipW: number,
+  tipH: number
+) {
+  switch (placement) {
+    case 'right':
+      return {
+        top: target.top + target.height / 2 - tipH / 2,
+        left: target.right + GAP,
+      };
+    case 'left':
+      return {
+        top: target.top + target.height / 2 - tipH / 2,
+        left: target.left - tipW - GAP,
+      };
+    case 'top':
+      return {
+        top: target.top - tipH - GAP,
+        left: target.left + target.width / 2 - tipW / 2,
+      };
+    case 'bottom':
+      return {
+        top: target.bottom + GAP,
+        left: target.left + target.width / 2 - tipW / 2,
+      };
+  }
+}
+
+function rectsOverlap(a: { top: number; left: number; width: number; height: number }, b: DOMRect) {
+  return !(
+    a.left + a.width <= b.left ||
+    a.left >= b.left + b.width ||
+    a.top + a.height <= b.top ||
+    a.top >= b.top + b.height
+  );
+}
+
 export const WorkspaceTour: React.FC<WorkspaceTourProps> = ({
   isOpen,
   currentStep,
@@ -23,22 +66,81 @@ export const WorkspaceTour: React.FC<WorkspaceTourProps> = ({
   onClose,
 }) => {
   const [targetRect, setTargetRect] = useState<DOMRect | null>(null);
+  const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
+
+  const updatePositions = () => {
+    if (!currentStep) return;
+    const el = document.querySelector(currentStep.targetSelector);
+    if (!el) {
+      setTargetRect(null);
+      return;
+    }
+    const tRect = el.getBoundingClientRect();
+    setTargetRect(tRect);
+
+    const tipEl = tooltipRef.current;
+    const tipW = tipEl?.offsetWidth || 310;
+    const tipH = tipEl?.offsetHeight || 165;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    // On narrow mobile screens, anchor cleanly away from target vertically
+    if (vw < 640) {
+      const placeBottom = tRect.top < vh * 0.55;
+      setCoords({
+        left: Math.max(VIEWPORT_MARGIN, (vw - tipW) / 2),
+        top: placeBottom ? vh - tipH - 76 : 72,
+      });
+      return;
+    }
+
+    const order: TourPlacement[] = [
+      currentStep.preferredPlacement,
+      'right',
+      'bottom',
+      'top',
+      'left',
+    ];
+
+    let chosen: { top: number; left: number } | null = null;
+    for (const p of order) {
+      const candidate = computePlacementPosition(p, tRect, tipW, tipH);
+      const clampedTop = Math.min(Math.max(VIEWPORT_MARGIN, candidate.top), vh - tipH - VIEWPORT_MARGIN);
+      const clampedLeft = Math.min(Math.max(VIEWPORT_MARGIN, candidate.left), vw - tipW - VIEWPORT_MARGIN);
+      const box = { top: clampedTop, left: clampedLeft, width: tipW, height: tipH };
+
+      if (!rectsOverlap(box, tRect)) {
+        chosen = { top: clampedTop, left: clampedLeft };
+        break;
+      }
+    }
+
+    if (!chosen) {
+      // Fallback: place in center-top away from bottom/left controls
+      chosen = {
+        top: Math.max(VIEWPORT_MARGIN + 64, tRect.top),
+        left: Math.min(vw - tipW - VIEWPORT_MARGIN, tRect.right + GAP),
+      };
+    }
+
+    setCoords(chosen);
+  };
+
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    updatePositions();
+  }, [isOpen, currentStep]);
 
   useEffect(() => {
-    if (!isOpen || !currentStep) return;
-
-    const updateRect = () => {
-      const el = document.querySelector(currentStep.targetSelector);
-      if (el) {
-        setTargetRect(el.getBoundingClientRect());
-      } else {
-        setTargetRect(null);
-      }
+    if (!isOpen) return;
+    const onResizeOrScroll = () => updatePositions();
+    window.addEventListener('resize', onResizeOrScroll);
+    window.addEventListener('scroll', onResizeOrScroll, true);
+    return () => {
+      window.removeEventListener('resize', onResizeOrScroll);
+      window.removeEventListener('scroll', onResizeOrScroll, true);
     };
-
-    updateRect();
-    window.addEventListener('resize', updateRect);
-    return () => window.removeEventListener('resize', updateRect);
   }, [isOpen, currentStep]);
 
   useEffect(() => {
@@ -52,21 +154,9 @@ export const WorkspaceTour: React.FC<WorkspaceTourProps> = ({
     return () => window.removeEventListener('keydown', handleKey);
   }, [isOpen, onClose, onNext, onPrev]);
 
-  if (!isOpen || !currentStep) return null;
+  if (!isOpen || !currentStep || typeof document === 'undefined') return null;
 
-  // Position tooltip cleanly inside viewport near target
-  const cardStyle: React.CSSProperties = targetRect
-    ? {
-        top: Math.min(Math.max(76, targetRect.bottom + 12), window.innerHeight - 210),
-        left: Math.min(Math.max(16, targetRect.left), window.innerWidth - 336),
-      }
-    : {
-        bottom: 84,
-        left: '50%',
-        transform: 'translateX(-50%)',
-      };
-
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -87,10 +177,15 @@ export const WorkspaceTour: React.FC<WorkspaceTourProps> = ({
         />
       )}
 
-      {/* Contextual Tooltip Card */}
+      {/* Collision-aware Contextual Tooltip Card */}
       <div
-        style={cardStyle}
-        className="pointer-events-auto fixed w-[310px] sm:w-[320px] bg-[#F8F7F2] border-2 border-[#15162B] rounded-[18px] shadow-[5px_5px_0px_#15162B] p-4 animate-in fade-in zoom-in-95 duration-150"
+        ref={tooltipRef}
+        style={
+          coords
+            ? { top: coords.top, left: coords.left }
+            : { top: 80, left: '50%', transform: 'translateX(-50%)' }
+        }
+        className="pointer-events-auto fixed w-[300px] sm:w-[315px] bg-[#F8F7F2] border-2 border-[#15162B] rounded-[18px] shadow-[5px_5px_0px_#15162B] p-4 animate-in fade-in zoom-in-95 duration-150"
       >
         <div className="flex items-start justify-between gap-2 mb-2">
           <div className="flex items-center gap-2">
@@ -147,6 +242,7 @@ export const WorkspaceTour: React.FC<WorkspaceTourProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

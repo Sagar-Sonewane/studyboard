@@ -298,6 +298,23 @@ discrepancies" during a routine update) — don't repeat that.
 - **Room Creation & Joining**: Updated `CreateRoomModal.tsx` (create, loading, and celebrating `"Your room is ready!"` success state with independent code/link copy + native share) and `JoinRoomModal.tsx` (intelligent single code/link input, clear error states, guest flow).
 - **Full-Viewport Workspace**:
   - `RoomView.tsx`: 60px top bar with Sticky mascot, room name, Host badge, minimal sync indicator (`Live` / `Connecting` / `Synchronising` / `Reconnecting` / `Offline`), avatar toggle, Invite button, Tour button, and Leave trigger.
+
+---
+
+## Critical Bug Fixes, Real-Time Reliability & Room Lifecycle
+
+- **Presence & Draw Permission Fix**:
+  - Fixed `getResolvedWsUrl()` in `client/src/lib/api.ts` stripping any trailing `/ws` so `use-room-presence.ts` connects to `/ws` instead of `/ws/ws`.
+  - Upgraded `use-room-presence.ts` and `server/src/ws/server.ts` with authoritative host/roster sync, idempotent reconnects, `board:draw_permission_ack`, host pending-request restore, and degraded/cold-start UI states in `RoomView.tsx` & `ParticipantPanel.tsx`.
+- **Room Lifecycle & Expiration**:
+  - Added `server/src/services/room-lifecycle.ts` (`CREATED`, `ACTIVE`, `EMPTY_PENDING_EXPIRY`, `ENDED`, `EXPIRED`; 15m unused, 60s empty-room grace) and `POST /api/rooms/:id/end`, plus `RoomErrorScreen.tsx`, `LeaveRoomDialog.tsx` ("End room for everyone"), and `JoinRoomModal.tsx` `410` handling.
+- **UX & Layout Fixes**:
+  - Replaced oversized view-only card with a compact floating dock and moved Colour/Stroke-Width popover into a viewport-clamped `createPortal` (`WhiteboardToolbar.tsx`).
+  - Rewrote `WorkspaceTour.tsx` with `createPortal` + collision-aware `getBoundingClientRect()` placement and role-aware step filtering (`useRoomTour.ts`).
+  - Moved bottom-right zoom controls above tldraw's watermark (`WhiteboardCanvas.tsx`) and moved Quick tour prompt to `top-[72px] right-4` (`RoomView.tsx`).
+- **Verification & Docs**:
+  - Verified `server` (`prisma generate && tsc`) and `client` (`tsc && vite build`) builds and passed multi-user WebSocket/lifecycle integration checks (`verify-realtime.mjs`).
+  - Added `docs/BUG_FIX_REPORT.md`, `docs/REALTIME_ARCHITECTURE.md`, `docs/ROOM_LIFECYCLE.md`, `docs/RENDER_DEPLOYMENT.md`, `docs/MULTI_USER_TESTING.md`, and updated `docs/IMPLEMENTATION_STATUS.md`.
   - `WhiteboardToolbar.tsx`: Moved floating toolbar to the left (`16px`) on desktop with grouped tools (`Select`, `Hand`, `Pen`, `Highlighter`, `Eraser`, `Shapes`, `Text`, `Sticky note`, `Palette`, `Undo`, `Redo`), and compact bottom bar on mobile.
   - `ParticipantPanel.tsx`: Collapsible right overlay panel (never resizes or remounts the canvas).
   - `VoiceDock.tsx`: Independent bottom-left LiveKit voice dock with one-click mute, speaking bars, listen-only guidance, and autoplay unlock.

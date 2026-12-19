@@ -9,7 +9,8 @@ function getResolvedWsUrl(): string {
   const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
 
   if (import.meta.env.VITE_WS_URL) {
-    let url = import.meta.env.VITE_WS_URL.replace(/\/+$/, '');
+    // Strip trailing /ws so callers appending /ws never produce /ws/ws
+    let url = import.meta.env.VITE_WS_URL.replace(/\/ws\/?$/, '').replace(/\/+$/, '');
     if (isHttps && url.startsWith('ws:')) {
       url = url.replace(/^ws:/, 'wss:');
     }
@@ -137,7 +138,33 @@ export async function getRoomByInviteCode(inviteCode: string): Promise<RoomDetai
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.message || `Room not found or invalid invite code (${response.status})`);
+    const err = new Error(errorData.message || `Room not found or invalid invite code (${response.status})`) as Error & {
+      code?: string;
+      status?: number;
+    };
+    err.code = errorData.error;
+    err.status = response.status;
+    throw err;
+  }
+
+  return response.json();
+}
+
+/**
+ * POST /api/rooms/:id/end — Host ends room immediately for everyone
+ */
+export async function endRoom(roomId: string, token: string): Promise<{ status: string }> {
+  const response = await fetch(`${API_BASE_URL}/api/rooms/${encodeURIComponent(roomId)}/end`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.message || `Failed to end room (${response.status})`);
   }
 
   return response.json();

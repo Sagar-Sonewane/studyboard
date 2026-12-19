@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
-import { RoomDetails, JoinRoomResponse, fetchLiveKitToken } from '../../lib/api';
+import { RoomDetails, JoinRoomResponse, fetchLiveKitToken, endRoom } from '../../lib/api';
 import { useRoomPresence } from '../../hooks/use-room-presence';
 import { useLiveKitVoice } from '../../hooks/use-livekit-voice';
 import { YjsSyncStatus } from '../../lib/yjs-sync';
@@ -12,6 +12,7 @@ import { ParticipantPanel } from './ParticipantPanel';
 import { VoiceDock } from './VoiceDock';
 import { LeaveRoomDialog } from './LeaveRoomDialog';
 import { WorkspaceTour } from './WorkspaceTour';
+import { RoomErrorScreen } from './RoomErrorScreen';
 import {
   Crown,
   LogOut,
@@ -40,7 +41,6 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
   const [tourPromptDismissed, setTourPromptDismissed] = useState(false);
 
   const { toasts, pushToast, dismissToast } = useToast();
-  const tour = useRoomTour();
 
   const inviteUrl = `${window.location.origin}/room/${room.inviteCode}`;
   const participantName = session.user?.displayName || session.guest?.name || 'Participant';
@@ -48,7 +48,11 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
   // 1. Realtime Room Presence (WebSocket sync & draw permissions)
   const {
     participants,
+    hasLoadedRoster,
+    presenceStatus,
     isConnected: isWsConnected,
+    isSlowConnection,
+    reconnectPresence,
     myParticipantId,
     myColor,
     isMuted: isWsMuted,
@@ -56,6 +60,7 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
     isSpeaking: isWsSpeaking,
     canDraw,
     pendingDrawRequests,
+    drawRequestState,
     drawRequestSent,
     drawRequestFeedback,
     requestDrawPermission,
@@ -70,6 +75,8 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
     displayName: participantName,
     isHost: session.isHost,
   });
+
+  const tour = useRoomTour(canDraw);
 
   // Dynamic LiveKit token state for fallback on-demand fetch
   const [activeVoiceToken, setActiveVoiceToken] = useState<string | undefined>(session.livekitToken);
@@ -153,17 +160,51 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
     []
   );
 
-  // Determine top-bar sync indicator
-  const syncLabel =
-    !isWsConnected || yjsStatus === 'disconnected' || yjsStatus === 'error'
-      ? yjsStatus === 'connecting'
-        ? 'Connecting'
-        : 'Offline'
-      : yjsStatus === 'reconnecting'
-      ? 'Reconnecting'
-      : !yjsSynced
-      ? 'Synchronising'
-      : 'Live';
+  // If room was ended or expired on server, show branded screen immediately
+  if (presenceStatus === 'room_ended') {
+    return <RoomErrorScreen type="ended" onBackHome={onLeave} />;
+  }
+  if (presenceStatus === 'room_expired') {
+    return <RoomErrorScreen type="expired" onBackHome={onLeave} />;
+  }
+
+  // Accurate independent + combined connection status
+  const isCanvasLive = yjsStatus === 'connected' && yjsSynced;
+  const isConnecting =
+    presenceStatus === 'initialising' ||
+    presenceStatus === 'connecting' ||
+    presenceStatus === 'joining';
+
+  let syncTone: 'live' | 'warning' | 'error' = 'warning';
+  let syncLabel = 'Connecting to StudyBoard...';
+
+  if (isWsConnected && isCanvasLive) {
+    syncTone = 'live';
+    syncLabel = 'Live';
+  } else if (isConnecting && isSlowConnection) {
+    syncTone = 'warning';
+    syncLabel = 'Still connecting. Server may be starting up...';
+  } else if (isConnecting) {
+    syncTone = 'warning';
+    syncLabel = 'Connecting...';
+  } else if (presenceStatus === 'reconnecting' || yjsStatus === 'reconnecting') {
+    syncTone = 'warning';
+    syncLabel = 'Reconnecting...';
+  } else if (isCanvasLive && !isWsConnected) {
+    syncTone = 'warning';
+    syncLabel = 'Canvas live · Presence offline';
+  } else if (isWsConnected && !isCanvasLive) {
+    syncTone = 'warning';
+    syncLabel = 'Synchronising canvas...';
+  } else {
+    syncTone = 'error';
+    syncLabel = 'Offline';
+  }
+
+  const handleRetryAll = () => {
+    reconnectPresence();
+    yjsReconnect?.();
+  };
 
   return (
     <div className="h-[100dvh] w-screen flex flex-col bg-[#F8F7F2] text-[#15162B] overflow-hidden select-none font-sans">
@@ -206,31 +247,31 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
         <div className="hidden sm:flex items-center justify-center">
           <div
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-display font-medium border ${
-              syncLabel === 'Live'
+              syncTone === 'live'
                 ? 'bg-[#CFF5E5]/60 border-[#00AA72]/40 text-[#15162B]'
-                : syncLabel === 'Offline'
+                : syncTone === 'error'
                 ? 'bg-[#FFDAD5] border-[#FF7464] text-[#C42616]'
                 : 'bg-[#FFF4AD] border-[#FFC414] text-[#15162B]'
             }`}
           >
             <span
-              className={`w-2 h-2 rounded-full ${
-                syncLabel === 'Live'
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                syncTone === 'live'
                   ? 'bg-[#00AA72]'
-                  : syncLabel === 'Offline'
+                  : syncTone === 'error'
                   ? 'bg-[#C42616]'
                   : 'bg-[#D47500] animate-pulse'
               }`}
               aria-hidden="true"
             />
-            <span>{syncLabel}</span>
-            {syncLabel === 'Offline' && yjsReconnect && (
+            <span className="whitespace-nowrap">{syncLabel}</span>
+            {syncTone !== 'live' && (
               <button
                 type="button"
-                onClick={yjsReconnect}
-                aria-label="Retry canvas connection"
+                onClick={handleRetryAll}
+                aria-label="Retry connection"
                 className="ml-1 p-0.5 rounded hover:bg-black/10 cursor-pointer"
-                title="Retry sync"
+                title="Retry connection"
               >
                 <RefreshCw className="w-3 h-3" />
               </button>
@@ -246,8 +287,8 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
             type="button"
             onClick={() => setParticipantPanelOpen((o) => !o)}
             aria-expanded={participantPanelOpen}
-            aria-label={`Toggle participants panel (${participants.length} in room)`}
-            className={`min-h-[40px] px-2.5 py-1 rounded-xl border-[1.5px] flex items-center gap-2 transition-colors cursor-pointer ${
+            aria-label={`Toggle participants panel (${hasLoadedRoster ? participants.length : 'loading'} in room)`}
+            className={`relative min-h-[40px] px-2.5 py-1 rounded-xl border-[1.5px] flex items-center gap-2 transition-colors cursor-pointer ${
               participantPanelOpen
                 ? 'bg-[#EAF0FF] border-[#3655FF]'
                 : 'bg-white hover:bg-[#F8F7F2] border-[#15162B]'
@@ -267,8 +308,17 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
             </div>
             <div className="flex items-center gap-1 text-xs font-mono font-bold text-[#15162B]">
               <Users className="w-3.5 h-3.5 text-[#3655FF] md:hidden" aria-hidden="true" />
-              <span>{participants.length}</span>
+              <span>{hasLoadedRoster ? participants.length : '—'}</span>
             </div>
+
+            {session.isHost && pendingDrawRequests.length > 0 && (
+              <span
+                className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-[#FFDB35] border border-[#15162B] text-[10px] font-mono font-bold text-[#15162B] flex items-center justify-center"
+                title={`${pendingDrawRequests.length} pending draw request(s)`}
+              >
+                {pendingDrawRequests.length}
+              </span>
+            )}
           </button>
 
           {/* Primary Blue Invite Button */}
@@ -322,40 +372,42 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
         }
       />
 
-      {/* Host Toast for Incoming Draw Requests */}
-      {session.isHost && pendingDrawRequests.length > 0 && (
-        <div className="fixed top-[72px] left-1/2 -translate-x-1/2 z-40 flex flex-col gap-2 max-w-sm w-[calc(100vw-24px)]">
+      {/* Host Toast for Incoming Draw Requests (Top-Right, non-blocking) */}
+      {session.isHost && pendingDrawRequests.length > 0 && !participantPanelOpen && (
+        <div className="fixed top-[72px] right-4 z-40 flex flex-col gap-2 max-w-[330px] w-[calc(100vw-24px)]">
           {pendingDrawRequests.map((req) => (
             <div
               key={req.participantId}
-              className="bg-[#F8F7F2] border-2 border-[#15162B] shadow-[4px_4px_0px_#15162B] rounded-2xl p-3 flex items-center justify-between gap-3"
+              className="bg-[#F8F7F2] border-2 border-[#15162B] shadow-[4px_4px_0px_#15162B] rounded-2xl p-3.5 space-y-2.5"
             >
-              <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-start gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-[#FFF4AD] border border-[#15162B] flex items-center justify-center shrink-0">
                   <Hand className="w-4 h-4 text-[#15162B]" aria-hidden="true" />
                 </div>
-                <div className="truncate">
-                  <div className="text-xs font-display font-bold text-[#15162B] truncate">
-                    {req.displayName}
+                <div className="min-w-0">
+                  <div className="text-xs font-display font-bold text-[#15162B]">
+                    Drawing permission request
                   </div>
-                  <div className="text-[11px] text-[#52566B]">requested to draw</div>
+                  <div className="text-xs text-[#52566B] mt-0.5">
+                    <strong className="text-[#15162B]">{req.displayName}</strong> wants to draw on the shared board.
+                  </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  onClick={() => grantDrawPermission(req.participantId)}
-                  className="px-2.5 py-1 bg-[#3655FF] hover:bg-[#2444EE] text-white border border-[#15162B] rounded-lg text-xs font-display font-semibold inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <CheckCircle className="w-3.5 h-3.5" />
-                  <span>Approve</span>
-                </button>
+              <div className="flex items-center justify-end gap-2">
                 <button
                   onClick={() => denyDrawPermission(req.participantId)}
-                  className="px-2 py-1 bg-white hover:bg-[#FFDAD5] text-[#15162B] border border-[#15162B] rounded-lg text-xs font-display font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  className="px-3 py-1.5 bg-white hover:bg-[#FFDAD5] text-[#15162B] border border-[#15162B] rounded-lg text-xs font-display font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <XCircle className="w-3.5 h-3.5" />
-                  <span>Deny</span>
+                  <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Decline</span>
+                </button>
+                <button
+                  onClick={() => grantDrawPermission(req.participantId)}
+                  className="px-3 py-1.5 bg-[#3655FF] hover:bg-[#2444EE] text-white border border-[#15162B] rounded-lg text-xs font-display font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <CheckCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Allow drawing</span>
                 </button>
               </div>
             </div>
@@ -363,26 +415,30 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
         </div>
       )}
 
-      {/* Optional First-Time Tour Invitation (non-blocking) */}
-      {!tour.hasSeenTour && !tour.isTourOpen && !tourPromptDismissed && (
-        <div className="fixed bottom-16 right-4 z-30 hidden md:flex items-center gap-2 bg-[#F8F7F2] border-2 border-[#15162B] shadow-[3px_3px_0px_#15162B] rounded-2xl px-3.5 py-2 text-xs">
-          <span className="font-display font-semibold text-[#15162B]">New here?</span>
-          <button
-            type="button"
-            onClick={tour.startTour}
-            className="px-2.5 py-1 bg-[#3655FF] text-white rounded-lg font-display font-semibold cursor-pointer"
-          >
-            Quick tour
-          </button>
-          <button
-            type="button"
-            onClick={() => setTourPromptDismissed(true)}
-            className="text-[#52566B] hover:text-[#15162B] cursor-pointer px-1"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      {/* Optional First-Time Tour Invitation (positioned top-right away from zoom & voice dock) */}
+      {!tour.hasSeenTour &&
+        !tour.isTourOpen &&
+        !tourPromptDismissed &&
+        !participantPanelOpen &&
+        pendingDrawRequests.length === 0 && (
+          <div className="fixed top-[72px] right-4 z-30 hidden md:flex items-center gap-2 bg-[#F8F7F2] border-2 border-[#15162B] shadow-[3px_3px_0px_#15162B] rounded-2xl px-3.5 py-2 text-xs">
+            <span className="font-display font-semibold text-[#15162B]">New here?</span>
+            <button
+              type="button"
+              onClick={tour.startTour}
+              className="px-2.5 py-1 bg-[#3655FF] hover:bg-[#2444EE] text-white rounded-lg font-display font-semibold cursor-pointer"
+            >
+              Quick tour
+            </button>
+            <button
+              type="button"
+              onClick={() => setTourPromptDismissed(true)}
+              className="text-[#52566B] hover:text-[#15162B] cursor-pointer px-1"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
       {/* Full-Viewport Workspace Canvas (Stays mounted regardless of panel state) */}
       <main className="flex-1 relative flex overflow-hidden bg-[#FCFCFD]">
@@ -391,7 +447,9 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
           user={whiteboardUser}
           token={localStorage.getItem('auth_token')}
           canDraw={canDraw}
+          isPresenceConnected={isWsConnected}
           onRequestDraw={requestDrawPermission}
+          drawRequestState={drawRequestState}
           drawRequestSent={drawRequestSent}
           drawRequestFeedback={drawRequestFeedback}
           onSyncStatusChange={handleSyncStatusChange}
@@ -405,12 +463,18 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
           onClose={() => setParticipantPanelOpen(false)}
           onOpenInvite={() => setInviteOpen(true)}
           participants={participants}
+          hasLoadedRoster={hasLoadedRoster}
+          isPresenceConnected={isWsConnected}
+          onRetryPresence={reconnectPresence}
           currentParticipantId={myParticipantId}
           isHost={session.isHost}
           isMuted={currentMuted}
           isSpeaking={currentSpeaking}
           speakingIdentities={speakingIdentities}
           mutedIdentities={mutedIdentities}
+          pendingDrawRequests={pendingDrawRequests}
+          onApproveDrawRequest={grantDrawPermission}
+          onDeclineDrawRequest={denyDrawPermission}
           onGrantDrawPermission={grantDrawPermission}
           onRevokeDrawPermission={revokeDrawPermission}
         />
@@ -437,6 +501,18 @@ export const RoomView: React.FC<RoomViewProps> = ({ room, session, onLeave }) =>
           setLeaveDialogOpen(false);
           onLeave();
         }}
+        onEndRoomForEveryone={
+          session.isHost
+            ? async () => {
+                const token = localStorage.getItem('auth_token');
+                if (token) {
+                  await endRoom(room.id, token);
+                }
+                setLeaveDialogOpen(false);
+                onLeave();
+              }
+            : undefined
+        }
         isHost={session.isHost}
         roomName={room.name}
       />

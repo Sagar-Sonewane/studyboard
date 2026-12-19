@@ -1,5 +1,12 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import crypto from 'crypto';
+import { prisma } from '../services/prisma';
+import {
+  markRoomActive,
+  scheduleEmptyRoomExpiry,
+  checkRoomAvailability,
+  onRoomLifecycleClosed,
+} from '../services/room-lifecycle';
 
 export interface WSMessage<T = any> {
   type: string;
@@ -49,6 +56,49 @@ const roomConnections = new Map<string, Map<WebSocket, ParticipantState>>();
 
 // Map<WebSocket, { roomId: string; participantId: string }>()
 const socketMetadata = new Map<WebSocket, { roomId: string; participantId: string }>();
+
+// Authoritative pending draw permission requests per room
+export interface ServerDrawRequest {
+  requestId: string;
+  roomId: string;
+  participantId: string;
+  displayName: string;
+  timestamp: string;
+  state: 'pending';
+}
+const roomPendingRequests = new Map<string, Map<string, ServerDrawRequest>>();
+
+// Close all active WS clients when a room ends or expires
+onRoomLifecycleClosed((roomId, reason) => {
+  const roomSockets = roomConnections.get(roomId);
+  if (roomSockets) {
+    const msg = JSON.stringify({
+      type: reason === 'ended' ? 'room:ended' : 'room:expired',
+      payload: {
+        roomId,
+        reason,
+        message:
+          reason === 'ended'
+            ? 'The host ended this session.'
+            : 'This study session has expired.',
+      },
+      timestamp: new Date().toISOString(),
+    });
+    for (const [sock] of roomSockets.entries()) {
+      socketMetadata.delete(sock);
+      if (sock.readyState === WebSocket.OPEN) {
+        try {
+          sock.send(msg);
+          sock.close(4001, reason);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    roomConnections.delete(roomId);
+  }
+  roomPendingRequests.delete(roomId);
+});
 
 function broadcastToRoom(roomId: string, message: WSMessage, excludeWs?: WebSocket) {
   const roomSockets = roomConnections.get(roomId);
@@ -123,11 +173,20 @@ function handleSocketLeave(ws: WebSocket) {
   const leavingParticipant = roomSockets.get(ws);
   roomSockets.delete(ws);
 
+  // Check if another newer socket exists for the same participantId (idempotent reconnect)
+  const stillConnectedElsewhere = Array.from(roomSockets.values()).some(
+    (p) => p.participantId === participantId
+  );
+
   if (roomSockets.size === 0) {
     roomConnections.delete(roomId);
+    scheduleEmptyRoomExpiry(roomId, () => (roomConnections.get(roomId)?.size ?? 0) > 0);
   }
 
-  if (leavingParticipant) {
+  if (leavingParticipant && !stillConnectedElsewhere) {
+    // Clean up obsolete pending draw requests for the departed participant
+    roomPendingRequests.get(roomId)?.delete(participantId);
+
     console.log(`[WS] Participant ${leavingParticipant.displayName} left room ${roomId}`);
     broadcastToRoom(roomId, {
       type: 'presence:leave',
@@ -181,7 +240,7 @@ export function setupPresenceWebSocketServer(): WebSocketServer {
     };
     ws.send(JSON.stringify(welcomeMsg));
 
-    ws.on('message', (rawMessage: string) => {
+    ws.on('message', async (rawMessage: string) => {
       try {
         const data: WSMessage = JSON.parse(rawMessage.toString());
 
@@ -206,7 +265,7 @@ export function setupPresenceWebSocketServer(): WebSocketServer {
               userId = null,
               guestName = null,
               displayName = 'Participant',
-              isHost = false,
+              isHost: clientIsHost = false,
               muted = false,
               speaking = false,
             } = data.payload || {};
@@ -221,15 +280,83 @@ export function setupPresenceWebSocketServer(): WebSocketServer {
               return;
             }
 
-            // Remove from any existing room before joining new one
+            // Validate room lifecycle & authoritative host identity
+            let authoritativeIsHost = Boolean(clientIsHost);
+            if (process.env.DATABASE_URL) {
+              try {
+                const dbRoom = await prisma.room.findUnique({
+                  where: { id: roomId },
+                  select: { id: true, hostId: true, status: true, createdAt: true },
+                });
+                if (!dbRoom) {
+                  ws.send(
+                    JSON.stringify({
+                      type: 'room:expired',
+                      payload: { roomId, message: 'Room not found.' },
+                    })
+                  );
+                  return;
+                }
+                const avail = checkRoomAvailability(dbRoom.id, dbRoom.status, dbRoom.createdAt);
+                if (!avail.available) {
+                  ws.send(
+                    JSON.stringify({
+                      type: avail.reason === 'ended' ? 'room:ended' : 'room:expired',
+                      payload: {
+                        roomId,
+                        message:
+                          avail.reason === 'ended'
+                            ? 'The host ended this session.'
+                            : 'This study session has expired.',
+                      },
+                    })
+                  );
+                  return;
+                }
+                authoritativeIsHost = Boolean(userId && dbRoom.hostId === userId);
+              } catch (err) {
+                console.error('[WS] Error validating room on join:', err);
+              }
+            } else {
+              const avail = checkRoomAvailability(roomId);
+              if (!avail.available) {
+                ws.send(
+                  JSON.stringify({
+                    type: avail.reason === 'ended' ? 'room:ended' : 'room:expired',
+                    payload: { roomId },
+                  })
+                );
+                return;
+              }
+            }
+
+            // Remove this socket from any previous room
             handleSocketLeave(ws);
 
             if (!roomConnections.has(roomId)) {
               roomConnections.set(roomId, new Map());
             }
             const roomSockets = roomConnections.get(roomId)!;
+
+            // Idempotently replace any previous stale socket for the same participantId
+            let preservedCanDraw = authoritativeIsHost;
+            let preservedColor: string | null = null;
+            for (const [oldSock, oldState] of roomSockets.entries()) {
+              if (oldState.participantId === participantId && oldSock !== ws) {
+                preservedCanDraw = oldState.canDraw || authoritativeIsHost;
+                preservedColor = oldState.color;
+                socketMetadata.delete(oldSock);
+                roomSockets.delete(oldSock);
+                try {
+                  oldSock.close(4000, 'Replaced by newer connection');
+                } catch {
+                  // ignore
+                }
+              }
+            }
+
             const existing = Array.from(roomSockets.values());
-            const assignedColor = getAssignedColor(existing);
+            const assignedColor = preservedColor || getAssignedColor(existing);
 
             const participantState: ParticipantState = {
               participantId,
@@ -237,23 +364,24 @@ export function setupPresenceWebSocketServer(): WebSocketServer {
               userId,
               guestName,
               displayName,
-              isHost: Boolean(isHost),
-              canDraw: Boolean(isHost), // Host can draw by default; guests locked by default
+              isHost: authoritativeIsHost,
+              canDraw: preservedCanDraw,
               color: assignedColor,
               muted: Boolean(muted),
               speaking: Boolean(speaking),
               joinedAt: new Date().toISOString(),
             };
 
-            // Register room socket
+            // Register room socket & mark room active
             roomSockets.set(ws, participantState);
             socketMetadata.set(ws, { roomId, participantId });
+            markRoomActive(roomId);
 
-            console.log(
-              `[WS] ${participantState.displayName} (${isHost ? 'Host' : 'Guest'}) joined room ${roomId} with color ${assignedColor}. Draw permission: ${participantState.canDraw}. Active peers: ${roomSockets.size}`
-            );
+            // Include pending draw requests for host & own pending status for requester
+            const pendingList = Array.from(roomPendingRequests.get(roomId)?.values() || []);
+            const myPending = roomPendingRequests.get(roomId)?.has(participantId) || false;
 
-            // 1. Send complete current roster (presence:sync) to the joining client
+            // 1. Send authoritative roster (presence:sync) to the joining client
             const allParticipants = Array.from(roomSockets.values());
             ws.send(
               JSON.stringify({
@@ -264,6 +392,9 @@ export function setupPresenceWebSocketServer(): WebSocketServer {
                   myParticipantId: participantId,
                   myColor: assignedColor,
                   canDraw: participantState.canDraw,
+                  isHost: authoritativeIsHost,
+                  myPendingDrawRequest: myPending,
+                  pendingDrawRequests: authoritativeIsHost ? pendingList : [],
                 },
               })
             );
@@ -334,19 +465,38 @@ export function setupPresenceWebSocketServer(): WebSocketServer {
 
             const roomSockets = roomConnections.get(meta.roomId);
             const participant = roomSockets?.get(ws);
-            const requesterId = data.payload?.participantId || meta.participantId;
-            const requesterName = participant?.displayName || data.payload?.displayName || 'Participant';
+            if (!participant) return;
 
-            console.log(`[WS] Draw permission requested by ${requesterName} (${requesterId}) in room ${meta.roomId}`);
+            const requesterId = meta.participantId;
+            const requesterName = participant.displayName || 'Participant';
+
+            if (!roomPendingRequests.has(meta.roomId)) {
+              roomPendingRequests.set(meta.roomId, new Map());
+            }
+            const pendingMap = roomPendingRequests.get(meta.roomId)!;
+
+            const requestRecord: ServerDrawRequest = pendingMap.get(requesterId) || {
+              requestId: crypto.randomUUID(),
+              roomId: meta.roomId,
+              participantId: requesterId,
+              displayName: requesterName,
+              timestamp: new Date().toISOString(),
+              state: 'pending',
+            };
+            pendingMap.set(requesterId, requestRecord);
+
+            // Send immediate acknowledgement back to requester
+            ws.send(
+              JSON.stringify({
+                type: 'board:draw_permission_ack',
+                payload: requestRecord,
+              })
+            );
 
             // Forward request to all hosts in the room
             sendToHosts(meta.roomId, {
               type: 'board:draw_permission_requested',
-              payload: {
-                participantId: requesterId,
-                displayName: requesterName,
-                timestamp: new Date().toISOString(),
-              },
+              payload: requestRecord,
             });
             break;
           }
@@ -355,11 +505,14 @@ export function setupPresenceWebSocketServer(): WebSocketServer {
             const meta = socketMetadata.get(ws);
             if (!meta) return;
 
-            const targetId = data.payload?.participantId;
-            if (!targetId) return;
-
             const roomSockets = roomConnections.get(meta.roomId);
-            if (!roomSockets) return;
+            const actor = roomSockets?.get(ws);
+            if (!actor?.isHost) return; // Authoritative host check
+
+            const targetId = data.payload?.participantId;
+            if (!targetId || !roomSockets) return;
+
+            roomPendingRequests.get(meta.roomId)?.delete(targetId);
 
             let targetName = 'Participant';
             for (const p of roomSockets.values()) {
@@ -370,9 +523,6 @@ export function setupPresenceWebSocketServer(): WebSocketServer {
               }
             }
 
-            console.log(`[WS] Draw permission granted to ${targetName} (${targetId}) in room ${meta.roomId}`);
-
-            // Broadcast permission granted to the room
             broadcastToRoom(meta.roomId, {
               type: 'board:draw_permission_granted',
               payload: {
@@ -387,12 +537,15 @@ export function setupPresenceWebSocketServer(): WebSocketServer {
             const meta = socketMetadata.get(ws);
             if (!meta) return;
 
+            const roomSockets = roomConnections.get(meta.roomId);
+            const actor = roomSockets?.get(ws);
+            if (!actor?.isHost) return; // Authoritative host check
+
             const targetId = data.payload?.participantId;
             if (!targetId) return;
 
-            console.log(`[WS] Draw permission denied for ${targetId} in room ${meta.roomId}`);
+            roomPendingRequests.get(meta.roomId)?.delete(targetId);
 
-            // Send notification to target participant
             sendToParticipant(meta.roomId, targetId, {
               type: 'board:draw_permission_denied',
               payload: {
@@ -406,11 +559,12 @@ export function setupPresenceWebSocketServer(): WebSocketServer {
             const meta = socketMetadata.get(ws);
             if (!meta) return;
 
-            const targetId = data.payload?.participantId;
-            if (!targetId) return;
-
             const roomSockets = roomConnections.get(meta.roomId);
-            if (!roomSockets) return;
+            const actor = roomSockets?.get(ws);
+            if (!actor?.isHost) return; // Authoritative host check
+
+            const targetId = data.payload?.participantId;
+            if (!targetId || !roomSockets) return;
 
             let targetName = 'Participant';
             for (const p of roomSockets.values()) {
@@ -421,9 +575,6 @@ export function setupPresenceWebSocketServer(): WebSocketServer {
               }
             }
 
-            console.log(`[WS] Draw permission revoked for ${targetName} (${targetId}) in room ${meta.roomId}`);
-
-            // Broadcast permission revoked to the room
             broadcastToRoom(meta.roomId, {
               type: 'board:draw_permission_revoked',
               payload: {

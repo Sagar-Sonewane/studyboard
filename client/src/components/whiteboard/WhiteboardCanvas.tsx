@@ -4,6 +4,7 @@ import { GeoShapeGeoStyle, createShapeId, AssetRecordType, TLAsset } from '@tldr
 import { WhiteboardToolbar } from './WhiteboardToolbar';
 import { EmptyBoardWelcome } from '../room/EmptyBoardWelcome';
 import { useYjsWhiteboardSync, YjsSyncStatus } from '../../lib/yjs-sync';
+import type { DrawRequestState } from '../../hooks/use-room-presence';
 import { forkBoard, uploadRoomFile } from '../../lib/api';
 import { renderPdfToPages } from '../../lib/pdf-renderer';
 import {
@@ -34,7 +35,9 @@ interface WhiteboardCanvasProps {
   };
   token?: string | null;
   canDraw?: boolean;
+  isPresenceConnected?: boolean;
   onRequestDraw?: () => void;
+  drawRequestState?: DrawRequestState;
   drawRequestSent?: boolean;
   drawRequestFeedback?: string | null;
   onUploadFile?: () => void;
@@ -48,7 +51,9 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   user,
   token,
   canDraw = true,
+  isPresenceConnected = true,
   onRequestDraw,
+  drawRequestState = 'idle',
   drawRequestSent = false,
   drawRequestFeedback = null,
   onUploadFile,
@@ -679,7 +684,9 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
         canUndo={canUndo}
         canRedo={canRedo}
         canDraw={canDraw}
+        isPresenceConnected={isPresenceConnected}
         onRequestDraw={onRequestDraw}
+        drawRequestState={drawRequestState}
         drawRequestSent={drawRequestSent}
         drawRequestFeedback={drawRequestFeedback}
       />
@@ -758,8 +765,8 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
         className="hidden"
       />
 
-      {/* Bottom-Right Viewport Controls */}
-      <div className="hidden sm:flex absolute bottom-4 right-4 z-20 items-center gap-1 bg-white/95 border-[1.5px] border-[#15162B] shadow-[3px_3px_0px_#15162B] rounded-xl p-1 text-[#15162B] font-sans">
+      {/* Bottom-Right Viewport Controls (offset above tldraw license notice) */}
+      <div className="hidden sm:flex absolute bottom-11 right-4 z-20 items-center gap-1 bg-white/95 border-[1.5px] border-[#15162B] shadow-[3px_3px_0px_#15162B] rounded-xl p-1 text-[#15162B] font-sans">
         <button
           onClick={handleZoomOut}
           className="p-1.5 rounded-lg hover:bg-[#F8F7F2] transition-colors cursor-pointer"

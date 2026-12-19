@@ -10,6 +10,11 @@ import {
   getRoomMaxFileSize,
   sanitizeFilename,
 } from '../services/storage';
+import {
+  registerCreatedRoom,
+  checkRoomAvailability,
+  endRoomNow,
+} from '../services/room-lifecycle';
 
 export const roomsRouter = Router();
 
@@ -111,6 +116,8 @@ roomsRouter.post('/', requireAuth, async (req: Request, res: Response) => {
         return { room, participant };
       });
 
+      registerCreatedRoom(result.room.id, result.room.hostId);
+
       return res.status(201).json({
         id: result.room.id,
         name: result.room.name,
@@ -193,10 +200,21 @@ roomsRouter.get('/:inviteCode', async (req: Request, res: Response) => {
         },
       });
 
-      if (!room || room.status === 'ended') {
+      if (!room) {
         return res.status(404).json({
           error: 'NotFound',
-          message: 'Room not found or session has ended',
+          message: 'Room not found or invite code invalid',
+        });
+      }
+
+      const availability = checkRoomAvailability(room.id, room.status, room.createdAt, room._count.participants);
+      if (!availability.available) {
+        return res.status(410).json({
+          error: availability.reason === 'ended' ? 'RoomEnded' : 'RoomExpired',
+          message:
+            availability.reason === 'ended'
+              ? 'The host ended this session.'
+              : 'This study session has expired.',
         });
       }
 
@@ -217,10 +235,21 @@ roomsRouter.get('/:inviteCode', async (req: Request, res: Response) => {
 
   // Fallback in-memory check
   const memRoom = inMemoryRooms.get(inviteCode);
-  if (!memRoom || memRoom.status === 'ended') {
+  if (!memRoom) {
     return res.status(404).json({
       error: 'NotFound',
       message: 'Room not found or session has ended',
+    });
+  }
+
+  const memAvail = checkRoomAvailability(memRoom.id, memRoom.status, new Date(memRoom.createdAt));
+  if (!memAvail.available) {
+    return res.status(410).json({
+      error: memAvail.reason === 'ended' ? 'RoomEnded' : 'RoomExpired',
+      message:
+        memAvail.reason === 'ended'
+          ? 'The host ended this session.'
+          : 'This study session has expired.',
     });
   }
 
@@ -262,10 +291,21 @@ roomsRouter.post('/:id/join', optionalAuth, async (req: Request, res: Response) 
         include: { host: true },
       });
 
-      if (!room || room.status === 'ended') {
+      if (!room) {
         return res.status(404).json({
           error: 'NotFound',
-          message: 'Room not found or has ended',
+          message: 'Room not found',
+        });
+      }
+
+      const availability = checkRoomAvailability(room.id, room.status, room.createdAt);
+      if (!availability.available) {
+        return res.status(410).json({
+          error: availability.reason === 'ended' ? 'RoomEnded' : 'RoomExpired',
+          message:
+            availability.reason === 'ended'
+              ? 'The host ended this session.'
+              : 'This study session has expired.',
         });
       }
 
@@ -749,6 +789,45 @@ roomsRouter.get('/:id/files', optionalAuth, async (req: Request, res: Response) 
     roomId,
     files: memFiles,
   });
+});
+
+/**
+ * POST /api/rooms/:id/end — Host ends the room immediately for everyone
+ */
+roomsRouter.post('/:id/end', requireAuth, async (req: Request, res: Response) => {
+  const { id: roomId } = req.params;
+  const user = req.user!;
+
+  if (process.env.DATABASE_URL) {
+    try {
+      const room = await prisma.room.findUnique({ where: { id: roomId } });
+      if (!room) {
+        return res.status(404).json({ error: 'NotFound', message: 'Room not found' });
+      }
+      if (room.hostId !== user.id) {
+        return res.status(403).json({
+          error: 'Forbidden',
+          message: 'Only the room host can end this session for everyone.',
+        });
+      }
+      await endRoomNow(roomId);
+      return res.json({ status: 'ended', roomId });
+    } catch (err: any) {
+      console.error('[Rooms API] Failed to end room:', err);
+      return res.status(500).json({ error: 'DatabaseError', message: 'Failed to end room' });
+    }
+  }
+
+  const memRoom = Array.from(inMemoryRooms.values()).find((r) => r.id === roomId);
+  if (!memRoom) {
+    return res.status(404).json({ error: 'NotFound', message: 'Room not found' });
+  }
+  if (memRoom.hostId !== user.id) {
+    return res.status(403).json({ error: 'Forbidden', message: 'Only the room host can end this session.' });
+  }
+  memRoom.status = 'ended';
+  await endRoomNow(roomId);
+  return res.json({ status: 'ended', roomId });
 });
 
 

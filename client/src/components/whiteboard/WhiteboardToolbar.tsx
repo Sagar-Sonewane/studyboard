@@ -1,6 +1,8 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
 import type { Editor } from '@tldraw/tldraw';
 import { DefaultColorStyle, DefaultSizeStyle, DefaultDashStyle, GeoShapeGeoStyle } from '@tldraw/tlschema';
+import type { DrawRequestState } from '../../hooks/use-room-presence';
 import {
   MousePointer,
   PenTool,
@@ -19,7 +21,9 @@ import {
   Minus,
   Lock,
   Hand,
-  Check,
+  Clock,
+  AlertCircle,
+  Loader2,
   MoreHorizontal,
 } from 'lucide-react';
 
@@ -54,7 +58,9 @@ interface WhiteboardToolbarProps {
   canUndo?: boolean;
   canRedo?: boolean;
   canDraw?: boolean;
+  isPresenceConnected?: boolean;
   onRequestDraw?: () => void;
+  drawRequestState?: DrawRequestState;
   drawRequestSent?: boolean;
   drawRequestFeedback?: string | null;
 }
@@ -103,7 +109,9 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
   canUndo = true,
   canRedo = true,
   canDraw = true,
+  isPresenceConnected = true,
   onRequestDraw,
+  drawRequestState = 'idle',
   drawRequestSent = false,
   drawRequestFeedback = null,
 }) => {
@@ -113,17 +121,62 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
   const [selectedColor, setSelectedColor] = useState<WhiteboardColor>('black');
   const [selectedSize, setSelectedSize] = useState<WhiteboardSize>('m');
   const [selectedDash, setSelectedDash] = useState<WhiteboardDash>('draw');
+  const [palettePos, setPalettePos] = useState<{ top: number; left: number; isMobile: boolean } | null>(null);
 
   const shapesRef = useRef<HTMLDivElement>(null);
   const paletteRef = useRef<HTMLDivElement>(null);
+  const paletteBtnRef = useRef<HTMLButtonElement>(null);
+  const palettePortalRef = useRef<HTMLDivElement>(null);
+
+  const updatePalettePosition = () => {
+    const btn = paletteBtnRef.current;
+    if (!btn) return;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    if (vw < 640) {
+      setPalettePos({ top: 0, left: 0, isMobile: true });
+      return;
+    }
+    const rect = btn.getBoundingClientRect();
+    const panelH = palettePortalRef.current?.offsetHeight || 295;
+    const panelW = 256;
+    const margin = 16;
+    const left = Math.min(rect.right + 12, vw - panelW - margin);
+    const top = Math.min(Math.max(margin + 60, rect.top - panelH / 2 + rect.height / 2), vh - panelH - margin);
+    setPalettePos({ top, left, isMobile: false });
+  };
+
+  useLayoutEffect(() => {
+    if (!paletteMenuOpen) return;
+    updatePalettePosition();
+  }, [paletteMenuOpen]);
+
+  useEffect(() => {
+    if (!paletteMenuOpen) return;
+    const onResize = () => updatePalettePosition();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPaletteMenuOpen(false);
+    };
+    window.addEventListener('resize', onResize);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [paletteMenuOpen]);
 
   // Close flyouts on outside click
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (shapesRef.current && !shapesRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (shapesRef.current && !shapesRef.current.contains(target)) {
         setShapesMenuOpen(false);
       }
-      if (paletteRef.current && !paletteRef.current.contains(e.target as Node)) {
+      if (
+        paletteRef.current &&
+        !paletteRef.current.contains(target) &&
+        (!palettePortalRef.current || !palettePortalRef.current.contains(target))
+      ) {
         setPaletteMenuOpen(false);
       }
     };
@@ -183,40 +236,66 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
     }
   };
 
-  // When participant does not have draw permission (Locked Mode)
+  // Compact View-Only & Drawing Permission Dock
   if (!canDraw) {
+    const effectiveState = !isPresenceConnected
+      ? 'offline'
+      : drawRequestState !== 'idle'
+        ? drawRequestState
+        : drawRequestSent
+          ? 'pending'
+          : 'idle';
+
     return (
-      <aside className="fixed md:absolute left-4 top-1/2 -translate-y-1/2 z-30 select-none flex flex-col gap-2 font-sans">
-        <div className="bg-[#F8F7F2] border-2 border-[#15162B] shadow-[3px_3px_0px_#15162B] rounded-2xl p-3 flex flex-col items-center gap-2 max-w-[140px] text-center">
-          <div className="w-8 h-8 rounded-xl bg-[#FFF4AD] border-[1.5px] border-[#15162B] flex items-center justify-center text-[#15162B]">
-            <Lock className="w-4 h-4 text-[#15162B]" />
+      <aside className="fixed bottom-16 left-1/2 -translate-x-1/2 md:translate-x-0 md:bottom-auto md:absolute md:left-4 md:top-1/2 md:-translate-y-1/2 z-30 select-none font-sans">
+        <div className="bg-white border-[1.5px] border-[#15162B] shadow-[3px_3px_0px_#15162B] rounded-[12px] px-3 py-2 flex md:flex-col items-center gap-2.5 md:w-[144px]">
+          <div className="flex items-center gap-1.5 text-xs font-display font-semibold text-[#15162B]">
+            <Lock className="w-3.5 h-3.5 text-[#52566B] shrink-0" aria-hidden="true" />
+            <span>View only</span>
           </div>
 
-          <div className="text-xs font-display font-bold text-[#15162B] leading-tight">
-            View only
-          </div>
-
-          <button
-            onClick={onRequestDraw}
-            disabled={drawRequestSent}
-            className="w-full min-h-[36px] py-1.5 px-2.5 bg-[#3655FF] text-white hover:bg-[#2444EE] disabled:bg-[#DCDDE5] disabled:text-[#52566B] border-[1.5px] border-[#15162B] shadow-[2px_2px_0px_#15162B] rounded-xl text-xs font-display font-semibold transition-all flex items-center justify-center gap-1 cursor-pointer disabled:cursor-default"
-          >
-            {drawRequestSent ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-[#FFDB35]" />
-                <span>Sent</span>
-              </>
-            ) : (
-              <>
-                <Hand className="w-3.5 h-3.5" />
-                <span>Request to draw</span>
-              </>
-            )}
-          </button>
+          {effectiveState === 'offline' ? (
+            <span className="text-[11px] font-display font-medium text-[#C42616] text-center leading-snug">
+              Reconnect to request
+            </span>
+          ) : effectiveState === 'sending' ? (
+            <div className="w-full py-1.5 px-2.5 bg-[#EAF0FF] text-[#3655FF] rounded-lg border border-[#3655FF]/30 text-[11px] font-display font-semibold flex items-center justify-center gap-1.5">
+              <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+              <span>Sending...</span>
+            </div>
+          ) : effectiveState === 'pending' ? (
+            <div className="w-full py-1.5 px-2.5 bg-[#FFF4AD] text-[#15162B] rounded-lg border border-[#15162B]/30 text-[11px] font-display font-semibold flex items-center justify-center gap-1.5">
+              <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>Waiting...</span>
+            </div>
+          ) : effectiveState === 'declined' || effectiveState === 'failed' ? (
+            <div className="flex flex-col items-center gap-1.5 w-full">
+              <span className="inline-flex items-center gap-1 text-[11px] font-display font-medium text-[#C42616]">
+                <AlertCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>{effectiveState === 'declined' ? 'Declined' : 'Failed'}</span>
+              </span>
+              <button
+                type="button"
+                onClick={onRequestDraw}
+                className="w-full min-h-[32px] py-1 px-2.5 bg-[#3655FF] hover:bg-[#2444EE] text-white border border-[#15162B] rounded-lg text-[11px] font-display font-semibold cursor-pointer transition-colors"
+              >
+                Try again
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onRequestDraw}
+              className="w-full min-h-[34px] py-1.5 px-2.5 bg-[#3655FF] hover:bg-[#2444EE] text-white border-[1.5px] border-[#15162B] shadow-[2px_2px_0px_#15162B] rounded-lg text-xs font-display font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <Hand className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Request to draw</span>
+            </button>
+          )}
         </div>
 
-        {drawRequestFeedback && (
-          <div className="bg-[#15162B] text-white text-xs font-display px-3 py-1.5 rounded-xl border border-white/20 shadow-md">
+        {drawRequestFeedback && effectiveState === 'idle' && (
+          <div className="mt-2 bg-[#15162B] text-white text-[11px] font-display px-2.5 py-1 rounded-lg text-center">
             {drawRequestFeedback}
           </div>
         )}
@@ -237,11 +316,10 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
         {/* GROUP 1: Navigation (Select & Hand/Pan) */}
         <button
           onClick={() => onToolSelect('select')}
-          className={`w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center shrink-0 ${
-            activeTool === 'select'
-              ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
-              : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
-          }`}
+          className={`w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center shrink-0 ${activeTool === 'select'
+            ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
+            : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
+            }`}
           title="Select (V)"
           aria-label="Select (V)"
           aria-pressed={activeTool === 'select'}
@@ -251,11 +329,10 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
 
         <button
           onClick={() => onToolSelect('hand')}
-          className={`hidden md:flex w-9 h-9 rounded-xl transition-all cursor-pointer items-center justify-center shrink-0 ${
-            activeTool === 'hand'
-              ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
-              : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
-          }`}
+          className={`hidden md:flex w-9 h-9 rounded-xl transition-all cursor-pointer items-center justify-center shrink-0 ${activeTool === 'hand'
+            ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
+            : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
+            }`}
           title="Hand / Pan (H)"
           aria-label="Hand / Pan"
           aria-pressed={activeTool === 'hand'}
@@ -268,11 +345,10 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
         {/* GROUP 2: Drawing (Pen, Highlighter, Eraser) */}
         <button
           onClick={() => onToolSelect('draw')}
-          className={`w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center shrink-0 ${
-            activeTool === 'draw'
-              ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
-              : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
-          }`}
+          className={`w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center shrink-0 ${activeTool === 'draw'
+            ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
+            : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
+            }`}
           title="Pen (D)"
           aria-label="Pen"
           aria-pressed={activeTool === 'draw'}
@@ -282,11 +358,10 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
 
         <button
           onClick={() => onToolSelect('highlight')}
-          className={`hidden sm:flex w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer items-center justify-center shrink-0 ${
-            activeTool === 'highlight'
-              ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
-              : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
-          }`}
+          className={`hidden sm:flex w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer items-center justify-center shrink-0 ${activeTool === 'highlight'
+            ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
+            : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
+            }`}
           title="Highlighter"
           aria-label="Highlighter"
           aria-pressed={activeTool === 'highlight'}
@@ -296,11 +371,10 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
 
         <button
           onClick={() => onToolSelect('eraser')}
-          className={`w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center shrink-0 ${
-            activeTool === 'eraser'
-              ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
-              : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
-          }`}
+          className={`w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center shrink-0 ${activeTool === 'eraser'
+            ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
+            : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
+            }`}
           title="Eraser (E)"
           aria-label="Eraser"
           aria-pressed={activeTool === 'eraser'}
@@ -319,11 +393,10 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
                 handleShapeSelect(selectedShape);
               }
             }}
-            className={`w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center shrink-0 ${
-              isGeoActive
-                ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
-                : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
-            }`}
+            className={`w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center shrink-0 ${isGeoActive
+              ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
+              : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
+              }`}
             title="Shapes (R)"
             aria-label="Shapes"
             aria-expanded={shapesMenuOpen}
@@ -353,11 +426,10 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
                   <button
                     key={shape.id}
                     onClick={() => handleShapeSelect(shape.id)}
-                    className={`w-9 h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center ${
-                      isSelected
-                        ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
-                        : 'text-[#15162B] hover:bg-white border border-transparent'
-                    }`}
+                    className={`w-9 h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center ${isSelected
+                      ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
+                      : 'text-[#15162B] hover:bg-white border border-transparent'
+                      }`}
                     title={shape.label}
                     aria-label={shape.label}
                   >
@@ -371,11 +443,10 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
 
         <button
           onClick={() => onToolSelect('text')}
-          className={`w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center shrink-0 ${
-            activeTool === 'text'
-              ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
-              : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
-          }`}
+          className={`w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center shrink-0 ${activeTool === 'text'
+            ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
+            : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
+            }`}
           title="Text (T)"
           aria-label="Text"
           aria-pressed={activeTool === 'text'}
@@ -385,11 +456,10 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
 
         <button
           onClick={() => onToolSelect('note')}
-          className={`hidden sm:flex w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer items-center justify-center shrink-0 ${
-            activeTool === 'note'
-              ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
-              : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
-          }`}
+          className={`hidden sm:flex w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer items-center justify-center shrink-0 ${activeTool === 'note'
+            ? 'bg-[#3655FF] text-white border-[1.5px] border-[#15162B]'
+            : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
+            }`}
           title="Sticky note (N)"
           aria-label="Sticky note"
           aria-pressed={activeTool === 'note'}
@@ -402,12 +472,12 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
         {/* GROUP 4: Appearance & Tool Settings */}
         <div className="relative" ref={paletteRef}>
           <button
+            ref={paletteBtnRef}
             onClick={() => setPaletteMenuOpen((prev) => !prev)}
-            className={`w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center shrink-0 ${
-              paletteMenuOpen
-                ? 'bg-[#FFDB35] text-[#15162B] border-[1.5px] border-[#15162B]'
-                : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
-            }`}
+            className={`w-10 h-10 md:w-9 md:h-9 rounded-xl transition-all cursor-pointer flex items-center justify-center shrink-0 ${paletteMenuOpen
+              ? 'bg-[#FFDB35] text-[#15162B] border-[1.5px] border-[#15162B]'
+              : 'text-[#15162B] hover:bg-[#F8F7F2] border border-transparent'
+              }`}
             title="Colour & stroke settings"
             aria-label="Colour & stroke settings"
             aria-expanded={paletteMenuOpen}
@@ -416,77 +486,121 @@ export const WhiteboardToolbar: React.FC<WhiteboardToolbarProps> = ({
             <MoreHorizontal className="w-[18px] h-[18px] md:hidden" />
           </button>
 
-          {/* Contextual Tool Settings Popover (opens right on desktop, above on mobile) */}
-          {paletteMenuOpen && (
-            <div className="fixed md:absolute bottom-28 left-1/2 -translate-x-1/2 md:translate-x-0 md:bottom-auto md:left-14 md:top-0 bg-[#F8F7F2] border-2 border-[#15162B] shadow-[4px_4px_0px_#15162B] rounded-2xl p-3.5 z-40 w-56 animate-in fade-in zoom-in-95 duration-100 space-y-3.5">
-              {/* Color Selection */}
-              <div>
-                <span className="text-[10px] font-mono font-bold text-[#444654] uppercase tracking-wider block mb-2">
-                  Color
-                </span>
-                <div className="grid grid-cols-4 gap-2">
-                  {COLORS.map((c) => (
-                    <button
-                      key={c.value}
-                      onClick={() => handleColorChange(c.value)}
-                      className={`w-7 h-7 rounded-lg border-2 border-[#15162B] flex items-center justify-center transition-transform cursor-pointer ${c.bgClass} ${
-                        selectedColor === c.value
-                          ? 'ring-2 ring-[#3355FF] ring-offset-2 scale-110 shadow-sm'
+          {/* Portal-Rendered Tool Settings Panel (never clipped by toolbar or canvas) */}
+          {paletteMenuOpen &&
+            typeof document !== 'undefined' &&
+            createPortal(
+              <div
+                ref={palettePortalRef}
+                role="dialog"
+                aria-label="Colour and stroke settings"
+                style={
+                  palettePos && !palettePos.isMobile
+                    ? { top: palettePos.top, left: palettePos.left }
+                    : undefined
+                }
+                className={
+                  palettePos?.isMobile
+                    ? 'fixed inset-x-4 bottom-20 z-50 bg-[#F8F7F2] border-2 border-[#15162B] shadow-[5px_5px_0px_#15162B] rounded-2xl p-4 space-y-3.5 max-h-[65vh] overflow-y-auto'
+                    : 'fixed z-50 w-[256px] max-h-[calc(100vh-32px)] overflow-y-auto bg-[#F8F7F2] border-2 border-[#15162B] shadow-[4px_4px_0px_#15162B] rounded-2xl p-4 space-y-3.5'
+                }
+              >
+                {/* Colour Swatches */}
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-display font-semibold text-[#15162B]">
+                      Colour
+                    </span>
+                    <span className="text-[11px] font-mono text-[#52566B] capitalize">
+                      {selectedColor}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    {COLORS.map((c) => (
+                      <button
+                        key={c.value}
+                        type="button"
+                        onClick={() => handleColorChange(c.value)}
+                        className={`w-8 h-8 rounded-lg border-2 border-[#15162B] flex items-center justify-center transition-transform cursor-pointer ${c.bgClass} ${selectedColor === c.value
+                          ? 'ring-2 ring-[#3655FF] ring-offset-2 scale-105'
                           : 'hover:scale-105'
-                      }`}
-                      title={c.name}
+                          }`}
+                        title={c.name}
+                        aria-label={`Colour ${c.name}`}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                {/* Stroke Width Slider + Numeric Value + Live Preview */}
+                <div className="border-t border-[#DCDDE5] pt-3">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-display font-semibold text-[#15162B]">
+                      Stroke width
+                    </span>
+                    <span className="text-[11px] font-mono font-bold text-[#3655FF]">
+                      {selectedSize === 's' ? '2px' : selectedSize === 'm' ? '4px' : selectedSize === 'l' ? '6px' : '10px'}
+                    </span>
+                  </div>
+
+                  <input
+                    type="range"
+                    min={0}
+                    max={3}
+                    step={1}
+                    value={SIZES.findIndex((s) => s.value === selectedSize)}
+                    onChange={(e) => {
+                      const idx = Number(e.target.value);
+                      const chosen = SIZES[idx];
+                      if (chosen) handleSizeChange(chosen.value);
+                    }}
+                    aria-label="Stroke width"
+                    className="w-full accent-[#3655FF] cursor-pointer"
+                  />
+
+                  <div className="mt-2 h-6 bg-white border border-[#DCDDE5] rounded-lg flex items-center justify-center px-3">
+                    <div
+                      className="w-full rounded-full bg-[#15162B]"
+                      style={{
+                        height:
+                          selectedSize === 's'
+                            ? '2px'
+                            : selectedSize === 'm'
+                              ? '4px'
+                              : selectedSize === 'l'
+                                ? '6px'
+                                : '10px',
+                      }}
                     />
-                  ))}
+                  </div>
                 </div>
-              </div>
 
-              {/* Stroke Size Selection */}
-              <div className="border-t-2 border-[#15162B]/10 pt-2.5">
-                <span className="text-[10px] font-mono font-bold text-[#444654] uppercase tracking-wider block mb-2">
-                  Stroke Size
-                </span>
-                <div className="flex items-center justify-between bg-white p-1 rounded-xl border-2 border-[#15162B]">
-                  {SIZES.map((s) => (
-                    <button
-                      key={s.value}
-                      onClick={() => handleSizeChange(s.value)}
-                      className={`p-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                        selectedSize === s.value
-                          ? 'bg-[#3355FF] text-white shadow-xs'
-                          : 'text-[#444654] hover:text-[#15162B]'
-                      }`}
-                      title={s.label}
-                    >
-                      <div className={`rounded-full bg-current ${s.dotSize}`} />
-                    </button>
-                  ))}
+                {/* Dash Style Selection */}
+                <div className="border-t border-[#DCDDE5] pt-3">
+                  <span className="text-xs font-display font-semibold text-[#15162B] block mb-2">
+                    Stroke style
+                  </span>
+                  <div className="grid grid-cols-4 gap-1 bg-white p-1 rounded-xl border-[1.5px] border-[#15162B]">
+                    {DASH_STYLES.map((d) => (
+                      <button
+                        key={d.value}
+                        type="button"
+                        onClick={() => handleDashChange(d.value)}
+                        className={`py-1.5 px-1 rounded-lg flex items-center justify-center text-xs transition-colors cursor-pointer ${selectedDash === d.value
+                          ? 'bg-[#3655FF] text-white font-bold'
+                          : 'text-[#52566B] hover:text-[#15162B]'
+                          }`}
+                        title={d.label}
+                        aria-label={`Stroke style ${d.label}`}
+                      >
+                        <div className={d.lineClass} />
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-
-              {/* Dash Style Selection */}
-              <div className="border-t-2 border-[#15162B]/10 pt-2.5">
-                <span className="text-[10px] font-mono font-bold text-[#444654] uppercase tracking-wider block mb-2">
-                  Dash Style
-                </span>
-                <div className="grid grid-cols-4 gap-1 bg-white p-1 rounded-xl border-2 border-[#15162B]">
-                  {DASH_STYLES.map((d) => (
-                    <button
-                      key={d.value}
-                      onClick={() => handleDashChange(d.value)}
-                      className={`py-1.5 px-1 rounded-lg flex items-center justify-center text-xs transition-colors cursor-pointer ${
-                        selectedDash === d.value
-                          ? 'bg-[#3355FF] text-white font-bold'
-                          : 'text-[#444654] hover:text-[#15162B]'
-                      }`}
-                      title={d.label}
-                    >
-                      <div className={d.lineClass} />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
+              </div>,
+              document.body
+            )}
         </div>
 
         {/* 9. Undo */}

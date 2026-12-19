@@ -16,3 +16,10 @@
 - Added shared dialog/invite/toast/tour primitives (`AppDialog`, `StickyMascot`, `InviteDetails`, `Toast`, `useClipboard`, `useRoomTour`).
 - Redesigned `CreateRoomModal`, `JoinRoomModal`, `RoomView`, `WhiteboardCanvas`, and `WhiteboardToolbar` with left floating toolbar, collapsible right `ParticipantPanel`, independent bottom-left `VoiceDock`, `RoomInvitePopover`, `EmptyBoardWelcome`, `WorkspaceTour`, and `LeaveRoomDialog`.
 - `cd client && npm run build` (`tsc && vite build`) passed cleanly (exit code `0`).
+
+## Critical Bug Fixes, Real-Time Reliability & Lifecycle (Completed)
+- Fixed `/ws/ws` double-path bug in `client/src/lib/api.ts` so presence & draw permission WebSockets connect to `/ws` cleanly alongside `/yjs`.
+- Added connection state machine, exponential backoff with jitter, cold-start messaging, and ack-driven draw permission states in `use-room-presence.ts` and `server/src/ws/server.ts`.
+- Implemented server-authoritative room lifecycle (`CREATED`, `ACTIVE`, `EMPTY_PENDING_EXPIRY`, `ENDED`, `EXPIRED`) in `server/src/services/room-lifecycle.ts`, `server/src/routes/rooms.ts`, `LeaveRoomDialog.tsx`, `RoomErrorScreen.tsx`, and `JoinRoomModal.tsx`.
+- Fixed view-only dock sizing, portal-based colour/stroke-width popover, collision-aware `WorkspaceTour` positioning, and bottom-right zoom/watermark spacing.
+- Verified with `server` & `client` builds and `verify-realtime.mjs` multi-user WebSocket/lifecycle suite.
